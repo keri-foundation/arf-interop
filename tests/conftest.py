@@ -25,18 +25,24 @@ def _jose(private) -> ECKey:
     )
 
 
-def _certify(*, subject_key, subject_name, issuer_key, issuer_name, ca: bool):
+def _certify(*, subject_key, subject_name, issuer_key, issuer_name, ca: bool,
+             not_before=None, not_after=None):
     builder = (
         x509.CertificateBuilder()
         .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, subject_name)]))
         .issuer_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, issuer_name)]))
         .public_key(subject_key.public_key())
         .serial_number(x509.random_serial_number())
-        .not_valid_before(NOT_BEFORE)
-        .not_valid_after(NOT_AFTER)
+        .not_valid_before(not_before or NOT_BEFORE)
+        .not_valid_after(not_after or NOT_AFTER)
         .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
     )
-    return builder.sign(issuer_key, hashes.SHA256())
+    # cryptography requires algorithm=None for Ed25519/Ed448 and a hash for everything else, and
+    # enforces both directions at runtime rather than merely documenting them.
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+
+    algorithm = None if isinstance(issuer_key, ed25519.Ed25519PrivateKey) else hashes.SHA256()
+    return builder.sign(issuer_key, algorithm)
 
 
 @pytest.fixture
@@ -146,3 +152,123 @@ def test_ca():
     cert = _certify(subject_key=ca_key, subject_name="arf-interop test CA",
                     issuer_key=ca_key, issuer_name="arf-interop test CA", ca=True)
     return cert, ca_key
+
+
+# --- issuers, for the verification rows (M5) ---
+
+class _Issuer:
+    """A certificate authority and a leaf under it, able to mint tokens for the verifier to judge.
+
+    Stands in for a foreign issuer: the verifier learns about it only through the chain in the
+    token's own header, plus whichever anchor a caller decided to trust.
+    """
+
+    def __init__(self, *, common_name, issuer_url, leaf_not_before=None, leaf_not_after=None,
+                 ca_key=None):
+        self.ca_key = ca_key or ec.generate_private_key(ec.SECP256R1())
+        self.anchor = _certify(subject_key=self.ca_key, subject_name=common_name,
+                               issuer_key=self.ca_key, issuer_name=common_name, ca=True)
+        self.leaf_key = ec.generate_private_key(ec.SECP256R1())
+        self.leaf = _certify(
+            subject_key=self.leaf_key, subject_name=f"{common_name} signer",
+            issuer_key=self.ca_key, issuer_name=common_name, ca=False,
+            not_before=leaf_not_before, not_after=leaf_not_after,
+        )
+        self.issuer_url = issuer_url
+
+    def mint(self, *, disclosures, omit_chain=False, wrong_thumbprint=False, digest_alg=None):
+        import datetime as _dt
+
+        from arf_interop.certs import x5c_values, x5t_s256
+        from arf_interop.mint import sign_sd_jwt
+
+        issued = _dt.datetime(2026, 8, 28, 12, 0, 0, tzinfo=_dt.timezone.utc)
+        header = {}
+        if not omit_chain:
+            header["x5c"] = x5c_values([self.leaf, self.anchor])
+            header["x5t#S256"] = x5t_s256(self.anchor if wrong_thumbprint else self.leaf)
+
+        token = sign_sd_jwt(
+            disclosures=disclosures,
+            claims={
+                "vct": "urn:example:age",
+                "iss": self.issuer_url,
+                "iat": int(issued.timestamp()),
+                "exp": int(issued.timestamp()) + 3600,
+            },
+            key=_jose(self.leaf_key),
+            header=header,
+        )
+        if digest_alg is None:
+            return token
+        return self._resign_with_digest_alg(token, digest_alg, header)
+
+    def _resign_with_digest_alg(self, token, digest_alg, header):
+        """Re-sign the payload with a different _sd_alg, to exercise a verifier's refusal."""
+        import json
+        from base64 import urlsafe_b64decode
+
+        from arf_interop.mint import TYP, serialize
+        from arf_interop.registry import registry
+        from joserfc import jws
+
+        issuer_jwt, *rest = token.split("~")
+        body = issuer_jwt.split(".")[1]
+        payload = json.loads(urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+        payload["_sd_alg"] = digest_alg
+
+        protected = {"alg": "ES256", "typ": TYP, **header}
+        signed = jws.serialize_compact(
+            protected, json.dumps(payload, separators=(",", ":"), sort_keys=True).encode(),
+            _jose(self.leaf_key), registry=registry(),
+        )
+        return "~".join([signed, *rest])
+
+
+@pytest.fixture
+def foreign_issuer():
+    return _Issuer(common_name="Example EU CA", issuer_url="https://issuer.test")
+
+
+@pytest.fixture
+def other_issuer():
+    """A perfectly good issuer that this verifier has no reason to trust."""
+    return _Issuer(common_name="Unrelated CA", issuer_url="https://elsewhere.test")
+
+
+@pytest.fixture
+def expired_issuer():
+    """An issuer whose leaf certificate stopped being valid before the token was used."""
+    return _Issuer(
+        common_name="Lapsed CA", issuer_url="https://lapsed.test",
+        leaf_not_before=datetime.datetime(2025, 1, 1, tzinfo=datetime.timezone.utc),
+        leaf_not_after=datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc),
+    )
+
+
+@pytest.fixture
+def bakobo_issuer():
+    """Us, for the round-trip row."""
+    return _Issuer(common_name="Bakobo test CA", issuer_url="https://bakobo.test")
+
+
+@pytest.fixture
+def rsa_issuer():
+    """A chain whose authority signs with RSA, which takes a different verify call."""
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    return _Issuer(common_name="RSA CA", issuer_url="https://rsa.test",
+                   ca_key=rsa.generate_private_key(public_exponent=65537, key_size=2048))
+
+
+@pytest.fixture
+def ed25519_issuer():
+    """A chain whose authority signs with Ed25519.
+
+    Not usable for the attestation signature itself under OIA_03, and legal above it -- the ECCG
+    constraint governs issuing, presenting and verifying attestations, not every CA over them.
+    """
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+
+    return _Issuer(common_name="Ed25519 CA", issuer_url="https://ed.test",
+                   ca_key=ed25519.Ed25519PrivateKey.generate())
