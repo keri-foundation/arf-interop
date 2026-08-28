@@ -57,6 +57,14 @@ class Verdict:
     certificate: x509.Certificate
     """The leaf that signed it, for a caller that needs to read or record what it trusted."""
 
+    revocation_checked: bool
+    """Whether a status list was consulted.
+
+    ``False`` means nobody looked, not that the credential is good. Reported rather than omitted
+    because a caller who forgot the resolver and one who deliberately declined to make the fetch
+    look identical from here, and only one of them should be surprised.
+    """
+
     holder_bound: bool
     """Whether a holder proved possession of the key in ``cnf``.
 
@@ -74,12 +82,18 @@ def _b64(raw: bytes) -> str:
     return urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
 
-def verify_eaa(*, token: str, anchors, now: datetime.datetime) -> Verdict:
+def verify_eaa(*, token: str, anchors, now: datetime.datetime,
+               status_resolver=None) -> Verdict:
     """Check an SD-JWT VC end to end and return what it says.
 
     ``anchors`` are the certificates a caller has decided to trust. ``now`` is passed rather than
     read from the clock so a caller can verify against the moment a transaction happened, and so
     these checks are testable without waiting.
+
+    ``status_resolver`` turns a status-list URI into the bytes of that list. Supply one and a
+    credential carrying a ``status`` claim gets its revocation checked; omit it and the verdict
+    says revocation went unchecked. The fetch is the caller's because it is a disclosure: asking
+    an issuer about a credential tells them it was just presented (@litpri).
     """
     _demand_bounded(token)
     issuer_jwt, disclosures = _split(token)
@@ -90,8 +104,28 @@ def verify_eaa(*, token: str, anchors, now: datetime.datetime) -> Verdict:
     payload = _check_signature(issuer_jwt, chain[0])
     _check_times(payload, now=now)
     claims = _resolve(payload, disclosures)
+    checked = _check_revocation(claims, anchors=anchors, now=now, resolver=status_resolver)
     return Verdict(claims=claims, issuer=claims.get("iss"), certificate=chain[0],
-                   holder_bound=False)
+                   revocation_checked=checked, holder_bound=False)
+
+
+def _check_revocation(claims: dict, *, anchors, now, resolver) -> bool:
+    """Consult the status list a credential names, when a caller has given us a way to reach it.
+
+    Returns whether a check happened. A credential with no ``status`` claim is not unchecked so
+    much as uncheckable, and reports ``False`` for the same reason: nothing was consulted.
+    """
+    from .status import Status, read_status_list
+
+    reference = (claims.get("status") or {}).get("status_list")
+    if resolver is None or not isinstance(reference, dict):
+        return False
+
+    found = read_status_list(token=resolver(reference.get("uri")), anchors=anchors, now=now)
+    standing = found.status(reference.get("idx"))
+    if standing is not Status.VALID:
+        raise errors.REVOKED(index=reference.get("idx"), status=standing.name)
+    return True
 
 
 def _demand_bounded(token: str) -> None:

@@ -40,6 +40,10 @@ RAISED_BY = {
     "UNCERTIFIED_KEY": "test_governance.py",
     "KEY_BINDING_DEFERRED": "test_verify.py",
     "UNKNOWN_DIGEST": "test_verify.py",
+    "NOT_A_STATUS_LIST": "test_status.py",
+    "MALFORMED_STATUS_LIST": "test_status.py",
+    "STATUS_INDEX_OUT_OF_RANGE": "test_status.py",
+    "REVOKED": "test_status.py",
 }
 """Where each code is provoked by a real operation, rather than constructed in a registry test."""
 

@@ -232,6 +232,40 @@ UNCERTIFIED_KEY = ErrorCode(
          "which case the certificate is stale by construction and wants reissuing.",
 )
 
+# --- revocation, when a caller asks for it ---
+
+NOT_A_STATUS_LIST = ErrorCode(
+    "e.input.format.statuslist.typ.f",
+    "That token is not a status list.",
+    detail="The token declares typ {typ}, and a status list declares statuslist+jwt.",
+    args=("typ",),
+    hint="Reading an ordinary attestation as a status list would find a bitstring in whatever "
+         "happened to be there.",
+)
+
+MALFORMED_STATUS_LIST = ErrorCode(
+    "e.input.format.statuslist.f",
+    "That status list does not read as one.",
+    detail="The status list is malformed: {cause}.",
+    args=("cause",),
+)
+
+STATUS_INDEX_OUT_OF_RANGE = ErrorCode(
+    "e.input.range.statuslist.index.f",
+    "The credential names an index this status list does not cover.",
+    detail="Index {index} is outside a list of {size} entries.",
+    args=("index", "size"),
+    hint="Treating an uncovered index as valid would let a credential escape revocation by "
+         "naming a position past the end.",
+)
+
+REVOKED = ErrorCode(
+    "e.proof.attestation.revoked.f",
+    "The issuer has revoked that attestation.",
+    detail="The status list says index {index} is {status}.",
+    args=("index", "status"),
+)
+
 # --- what is deferred, refused by name rather than skipped ---
 
 KEY_BINDING_DEFERRED = ErrorCode(

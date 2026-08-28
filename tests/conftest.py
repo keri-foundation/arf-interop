@@ -209,7 +209,8 @@ class _Issuer:
         )
         self.issuer_url = issuer_url
 
-    def mint(self, *, disclosures, omit_chain=False, wrong_thumbprint=False, digest_alg=None):
+    def mint(self, *, disclosures, omit_chain=False, wrong_thumbprint=False,
+             digest_alg=None, status=None):
         import datetime as _dt
 
         from arf_interop.certs import x5c_values, x5t_s256
@@ -228,6 +229,7 @@ class _Issuer:
                 "iss": self.issuer_url,
                 "iat": int(issued.timestamp()),
                 "exp": int(issued.timestamp()) + 3600,
+                **({"status": status} if status else {}),
             },
             key=_jose(self.leaf_key),
             header=header,
@@ -423,3 +425,47 @@ def forger(foreign_issuer):
                 "x5t#S256": x5t_s256(forged)},
     )
     return token, foreign_issuer.anchor
+
+
+@pytest.fixture
+def synthetic_list(test_ca):
+    """A status list we built, for the bit arithmetic the real one cannot exercise.
+
+    The EU list is 10,000 entries all reading VALID, so it proves the format is parsed and proves
+    nothing about packing order or the non-zero statuses. This makes small lists with known
+    contents.
+    """
+    import base64
+    import json
+    import zlib
+
+    from joserfc import jws
+    from joserfc.jwk import ECKey
+
+    from arf_interop.certs import x5c_values
+    from arf_interop.registry import registry
+
+    ca_cert, ca_key = test_ca
+    leaf_key = ec.generate_private_key(ec.SECP256R1())
+    leaf = _certify(subject_key=leaf_key, subject_name="Status List Signer",
+                    issuer_key=ca_key, issuer_name="arf-interop test CA", ca=False)
+
+    def make(*, bits, statuses):
+        per_byte = 8 // bits if bits in (1, 2, 4, 8) else 8
+        packed = bytearray((len(statuses) + per_byte - 1) // per_byte or 1)
+        for i, value in enumerate(statuses):
+            packed[i // per_byte] |= (value & ((1 << bits) - 1)) << ((i % per_byte) * bits)
+        payload = {"sub": "https://example.test/list/1", "iat": 1787898496,
+                   "status_list": {"bits": bits,
+                                   "lst": base64.urlsafe_b64encode(
+                                       zlib.compress(bytes(packed))).rstrip(b"=").decode()}}
+        key = ECKey.import_key(leaf_key.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption()))
+        token = jws.serialize_compact(
+            {"alg": "ES256", "typ": "statuslist+jwt", "x5c": x5c_values([leaf, ca_cert])},
+            json.dumps(payload, separators=(",", ":")).encode(), key, registry=registry())
+        return {"token": token.encode(), "anchors": [ca_cert],
+                "now": datetime.datetime(2026, 9, 1, tzinfo=datetime.timezone.utc)}
+
+    return make
