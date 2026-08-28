@@ -1,12 +1,32 @@
 # The build plan: from a SEDI ACDC to an SD-JWT VC a European verifier accepts
 
-*Written 2026-08-28; milestone status updated the same day, when all five landed.*
+*Written 2026-08-28; superseded in part the same day and left standing as the record of the
+sequence rather than of the state.*
 
-*Status: M1-M5 are built, at 82 tests and 100% branch coverage. What each milestone actually
-required, and where it differed from this plan, is recorded in the commit for it. Two things
-remain open and are named in "What this plan does not cover" and in the ticks: the SEDI aggregate
-fixture waits on heti verifying `Ilks.acg`, and trust-anchor sourcing from an EU list is scoped
-but unbuilt.*
+---
+
+**Read this first — where the work actually is, as of 2026-08-28.**
+
+M1–M5 all landed, and then three passes went well beyond them. **This file no longer describes the
+codebase.** For the current state, in this order:
+
+1. [`vector-tranche.md`](vector-tranche.md) — the nine-item programme built after the milestones,
+   all nine done, each with what it found and where the plan was wrong. **Its "What is next" section
+   is the answer to "what should I do?"**
+2. [`threat-model.md`](threat-model.md) — trust boundaries, the refuse/report/ask doctrine, and a
+   register of seventeen findings with dispositions and interop costs.
+3. [`../this.i`](../this.i) — every decision, with what was rejected and what it cost.
+
+**546 tests at 100% branch coverage**, against eight real European credentials, RFC 9901's own
+published example, seventeen shapes from the IETF reference implementation, and the Token Status
+List draft's six published vectors.
+
+*What this file is still good for:* why the milestones are in this order, why the fixture is
+`sedi-age`, why the signer is P-256 and the header carries `x5c`, and what was deliberately left
+out. The "deliberately absent" section at the bottom is **stale** — revocation and key binding were
+both built after it was written.*
+
+---
 
 *Originally written 2026-08-28. The legal ground under this is
 [`bakobo/interop docs/eidas-arf-interop-story-2026-08-27.md`](../../interop/docs/eidas-arf-interop-story-2026-08-27.md);

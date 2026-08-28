@@ -11,6 +11,42 @@ So the organising principle is not "more tests". It is **more producers**. Each 
 in bytes made by somebody who has never heard of us, and the work is whatever it takes to accept
 them or refuse them for a reason we can defend.
 
+## What is next
+
+*All nine items are done as of 2026-08-28, at 546 tests and 100% branch coverage. This section is
+the handover: if you are picking this repo up cold, start here.*
+
+**Nothing in the EU-inbound direction is blocked on code.** The verifier reads eight real European
+credentials from two of the Commission's issuer environments, and the last three passes closed
+seventeen findings. The remaining work is in three piles, and they are not equally ready.
+
+**Ready now, and the largest single gap: the outbound oracle.** Nothing this repo mints has ever
+been accepted by an implementation nobody here wrote. That asymmetry is the whole point of
+`this.i` @olymsor and it is still open in one direction. The EU's reference verifier is unreachable
+— `verifier-backend.eudiw.dev` returns `400 MissingRegistrationCertificate`, and per Art 5b the
+certificate needs establishment in a Member State — so the realistic move is a **non-EU verifier**:
+feed a minted token to `eudi-lib-jvm-sdjwt-kt` or `eudi-lib-sdjwt-swift` directly, or to
+`sd-jwt-python`'s verifier with a chain-checking callback. That is a day's work and it is the only
+item here that could still falsify something.
+
+**Blocked on heti, and the reason the SEDI direction is not demonstrable.** The mint runs against a
+placeholder rather than the real `sedi-age` aggregate, because heti's `verify_acdc` refuses
+`Ilks.acg` (`verifying.py:39`). Ticks `5uf2` and `7o46`. Daniel was working on this in heti; nothing
+here should touch that repo.
+
+**Scoped and unbuilt: trust-anchor sourcing.** Anchors are injected, which is correct for a library
+and insufficient for a deployment. TS 119 612 now carries only QEAA providers and the TS 119 602
+LoTE that carries everything else has no Python implementation (`bakobo/interop` tick `4c56`).
+
+**Two smaller things, both cheap.** `vct` and type metadata resolution is declined on the record
+below and worth revisiting if we ever consume a credential type we do not already know. And the
+`iss`-binding work opened a question nobody has answered: `PID DS - 03` carries a subjectAltName
+and `PID DS - 002` does not, which is worth reporting to the EUDI team along with the Kotlin
+library's documented-but-unimplemented SAN check (`threat-model.md`, disclosure section). Both are
+drafts for Daniel to post, not things to post.
+
+---
+
 ## What was surveyed
 
 | Repository | License | What it is good for here |

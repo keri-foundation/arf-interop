@@ -14,8 +14,23 @@ lived, bound to its source, and issued by the **bridging party** rather than by 
 
 ## Where things stand
 
-Bootstrapping. [`docs/plan.md`](docs/plan.md) is the sequence, the oracles, and what counts as
-done for each milestone; nothing is built yet.
+**Both directions are built, at 546 tests and 100% branch coverage** (2026-08-28). The verifier
+reads eight real European credentials from two of the Commission's issuer environments; the mint
+produces tokens from KERI-governed keys. Seventeen findings have been closed, six of them by a
+machine rather than by reading.
+
+Three documents, in the order to read them:
+
+- [`docs/vector-tranche.md`](docs/vector-tranche.md) — **start here.** Its "What is next" section is
+  the handover, and the nine items below it record what each pass found and where the plan was
+  wrong.
+- [`docs/threat-model.md`](docs/threat-model.md) — trust boundaries, the refuse / report / ask
+  doctrine, and the findings register with dispositions and interop costs.
+- [`docs/plan.md`](docs/plan.md) — the original milestone sequence. Kept as the record of why
+  things are in this order; **it no longer describes the codebase.**
+
+The one thing blocked on somebody else: the mint runs against a placeholder rather than the real
+`sedi-age` aggregate, because heti's `verify_acdc` refuses `Ilks.acg` (ticks `5uf2`, `7o46`).
 
 ## What decided the shape of this
 
@@ -49,4 +64,7 @@ uv run pytest    # run the suite with the 100% branch-coverage gate
 ## Work items
 
 In the `tick` ledger (`tick ls`). Program-level items live in
-[`bakobo/interop`](https://github.com/bakobo/interop).
+[`bakobo/interop`](https://github.com/bakobo/interop) — **two ledgers, and they are not
+synchronised.** An item can be open there and closed here; before proposing work from either,
+check the other. `interop`'s ledger is where the legal, admissions and standards-tracking items
+live, and several of its EU-axis rows were closed by code in this repo.
