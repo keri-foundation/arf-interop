@@ -86,3 +86,40 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         in a property worth having, and that is a second reason to want heti to verify Ilks.acg
         beyond the SEDI fixture -- recorded because the attribute path currently looks like the
         normal one and is in fact the weaker one.
+    Revocation is checked when a caller supplies the list, and reported when it is not = decision:
+      id: litpri
+      why: >
+        The verifier shipped saying at the top of its module that it checks no revocation, which
+        was honest and is not good enough now that the EU reference issuer attaches a Token Status
+        List to everything it issues. THE CHECK IS BUILT AND THE FETCH IS NOT. A caller passes a
+        resolver that turns a status-list URI into bytes; without one, nothing is fetched and the
+        verdict says revocation went unchecked rather than staying silent. Chose an injected
+        resolver over a built-in HTTP client for the same reason trust anchors are injected: this
+        module's job is to judge, and a verifier that reaches the network on its own is one whose
+        failures are somebody else's outage, whose tests need a socket, and whose privacy posture
+        is decided here rather than by the deployment. It also matters more than usual in this
+        estate -- a status-list fetch tells the issuer when and where a credential was presented,
+        which is the correlation hazard any reissuing service has to avoid, so making it an
+        explicit act by the caller is the point rather than an inconvenience. THE LIST IS VERIFIED
+        BEFORE IT IS BELIEVED: it is a signed JWT carrying its own x5c, so it goes through the same
+        chain walk as the attestation, against anchors the caller supplied. A status list trusted
+        because it parsed would let anyone who can answer an HTTP request revoke anybody's
+        credential. REFUSE ON REVOKED AND SUSPENDED, REPORT ON THE REST. Tradeoff: a caller that
+        wants revocation must wire the fetch itself, and one that forgets gets a verdict saying so
+        rather than a refusal -- which is the weaker of the two failure modes but the honest one,
+        since we cannot tell the difference between "did not care" and "forgot".
+    A key-binding JWT is checked, and the verdict distinguishes bearer from bound = decision:
+      id: ufxlk2
+      why: >
+        cnf was minted from the start and never enforced, which the 2026-08-28 review found (SEC-F2)
+        and which the verifier compounded by refusing every KB-JWT outright. That combination is
+        the worst of both: a relying party reading cnf off the claims could assume a holder proved
+        possession, while a captured token stripped of its KB-JWT replayed for anyone inside its
+        lifetime. It also blocks the outbound oracle -- EUDIW requires key binding in presentations,
+        so nothing we mint can be presented to a real EU verifier until we can produce one. CHECKED
+        WHEN PRESENT, AND THE VERDICT SAYS WHICH. holder_bound stops being a constant. Rejected
+        requiring a KB-JWT always, because an issuance-form SD-JWT VC legitimately has none and
+        refusing one would reject the very credentials the EU issues; the caller states whether it
+        needs binding, since only the caller knows whether this presentation was solicited.
+        Tradeoff: audience and nonce are the caller's to supply and to have chosen unpredictably,
+        and a caller that passes neither gets replay protection no better than the expiry.
