@@ -11,6 +11,7 @@ and verifier hides in both. An interop repo that proved only self-consistency wo
 test the single property it is named for.
 """
 
+import datetime
 import json
 
 import pytest
@@ -19,6 +20,9 @@ from sd_jwt.common import SDJWTCommon
 from arf_interop.disclosures import Disclosure, disclosures_from_aggregate
 
 from .test_disclosures import AGGREGATE
+
+ISSUED = datetime.datetime(2026, 8, 28, 12, 0, 0, tzinfo=datetime.timezone.utc)
+SOON = ISSUED + datetime.timedelta(minutes=1)
 
 
 @pytest.fixture
@@ -115,3 +119,60 @@ def test_the_reference_verifier_accepts_a_token_we_minted(es256_private):
     assert verified["age_over_65"] is False
     assert verified["as_of"] == "2026-07-14"
     assert "_sd" not in verified, "their verifier resolves _sd into the claims themselves"
+
+
+# --- M5: the oracle in the other direction, as issuer rather than verifier ---
+
+def test_our_verifier_accepts_a_token_the_reference_implementation_issued(foreign_issuer):
+    """The inbound half of `this.i` @olymsor, and the gap M5 was leaving open.
+
+    Every token our verifier had ever judged was minted by us. That is the trap heti's tick 7252
+    records -- both halves ours, so a shared misreading of RFC 9901 hides in both -- and M2 closed
+    it for the outbound direction only. Here a foreign implementation does the issuing: the IETF
+    reference code salts, hashes, assembles and signs, and our verifier reads what it produced.
+
+    Not a substitute for a token from a real EU issuer, which would also exercise a real trust
+    chain. It is the part that can be had without one.
+    """
+    from cryptography.hazmat.primitives import serialization
+    from jwcrypto.jwk import JWK
+    from sd_jwt.common import SDObj
+    from sd_jwt.issuer import SDJWTIssuer
+
+    from arf_interop.certs import x5c_values, x5t_s256
+    from arf_interop.verify import verify_eaa
+
+    # Their issuer signs with the leaf key our chain certifies, so the chain our verifier walks is
+    # real even though the token behind it is theirs.
+    issuer_key = JWK.from_pem(
+        foreign_issuer.leaf_key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+
+    issued = SDJWTIssuer(
+        user_claims={
+            "iss": "https://issuer.test",
+            "vct": "urn:example:age",
+            "iat": int(ISSUED.timestamp()),
+            "exp": int(ISSUED.timestamp()) + 3600,
+            SDObj("age_over_21"): True,
+            SDObj("as_of"): "2026-07-14",
+        },
+        issuer_key=issuer_key,
+        sign_alg="ES256",
+        extra_header_parameters={
+            "typ": "dc+sd-jwt",
+            "x5c": x5c_values([foreign_issuer.leaf, foreign_issuer.anchor]),
+            "x5t#S256": x5t_s256(foreign_issuer.leaf),
+        },
+    )
+
+    verdict = verify_eaa(token=issued.sd_jwt_issuance, anchors=[foreign_issuer.anchor], now=SOON)
+
+    assert verdict.claims["vct"] == "urn:example:age"
+    assert verdict.claims["age_over_21"] is True
+    assert verdict.claims["as_of"] == "2026-07-14"
+    assert "_sd" not in verdict.claims
