@@ -22,3 +22,6 @@ build/
 # Hypothesis's example database. Deliberately not committed: a failure it finds gets pinned
 # as an @example in the test that found it, which is readable and reviewable where a blob is not.
 .hypothesis/
+
+# The harvester's pickled session. It holds cookies for somebody else's test issuer.
+tools/harvest/session.pkl

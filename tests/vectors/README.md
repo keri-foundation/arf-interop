@@ -3,6 +3,11 @@
 Artifacts this repo did not produce, kept so its claims about interoperating with other
 implementations rest on something other than its own output.
 
+**How to get more.** The flow that produced these is committed at
+[`tools/harvest/`](../../tools/harvest/) — eleven undocumented steps against a web UI, worth keeping
+because these credentials expire and because deriving it a second time would cost what it cost the
+first.
+
 ## The six `eudi-*-sd-jwt-vc.txt` credentials
 
 One of each SD-JWT VC type we took from the European Commission's EUDI Wallet reference issuer at
