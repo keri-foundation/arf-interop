@@ -66,6 +66,54 @@ DIGEST_KEY = "_sd"
 DIGEST_ALG_KEY = "_sd_alg"
 SEPARATOR = "~"
 
+LEEWAY = datetime.timedelta(seconds=30)
+"""How far two clocks may disagree before a timestamp becomes a refusal.
+
+Exact comparison is an interop failure wearing the costume of a security control, which is the worst
+kind: it looks correct in every test you wrote, because you set both clocks. An issuer whose host is
+two seconds fast mints a credential whose ``iat`` is in the future, and a verifier comparing exactly
+refuses a perfectly good credential as ``PREMATURE``. RFC 7519 §4.1.4 anticipates this and allows
+"some small leeway, usually no more than a few minutes"; ``eudi-lib-jvm-sdjwt-kt`` takes a ``skew``
+and defaults key-binding tolerance to five seconds.
+
+Thirty seconds, applied symmetrically to ``nbf``, ``iat`` and ``exp``. Symmetric because the
+asymmetry cuts both ways — a future ``iat`` is the issuer's clock and a just-past ``exp`` may be
+ours, and neither is a decision about validity.
+
+**A caller minting short-lived credentials should pass ``leeway=timedelta(0)``.** Thirty seconds is
+negligible against a 90-day EU credential and is a tenth of the life of a five-minute derivative,
+where the whole point of the short window is that it is short.
+"""
+
+DEFAULT_DIGEST = "sha-256"
+"""What ``_sd_alg`` means when absent, per RFC 9901 §4.1.1."""
+
+DIGESTS = {
+    "sha-256": hashlib.sha256,
+    "sha-384": hashlib.sha384,
+    "sha-512": hashlib.sha512,
+    "sha3-256": hashlib.sha3_256,
+    "sha3-384": hashlib.sha3_384,
+    "sha3-512": hashlib.sha3_512,
+}
+"""The digest algorithms this verifier recomputes, keyed by their ``_sd_alg`` name.
+
+RFC 9901 §4.1.1 points ``_sd_alg`` at the IANA "Named Information Hash Algorithm" registry rather
+than fixing a value, so a verifier that hardcodes sha-256 refuses a conformant credential for being
+conformant. These six are what ``eudi-lib-jvm-sdjwt-kt`` implements, and its
+``src/test/resources/flat.json`` is a real ``sha3-512`` credential — so this is an interop gap with
+a foreign vector behind it rather than a hypothetical.
+
+**Read-side only.** The mint emits sha-256 and nothing else (``mint.DIGEST_ALG``): agility is a
+thing you need when reading somebody else's credential and a liability when writing your own, since
+every additional algorithm you emit is one more a verifier has to have implemented.
+
+Everything named here is collision-resistant at 128 bits or better. That bound is the security
+property the whole construction rests on — a second preimage for a disclosure is a claim
+substitution — so the registry is a fixed map rather than a lookup into ``hashlib``, which would
+accept ``md5`` and ``sha1`` from an attacker-controlled field.
+"""
+
 
 MAX_TOKEN_BYTES = 262144
 """The door. Nothing crosses this boundary unbounded.
@@ -142,7 +190,8 @@ def _b64(raw: bytes) -> str:
 def verify_eaa(*, token: str, anchors, now: datetime.datetime,
                status_resolver=None, crl_resolver=None, audience: str | None = None,
                nonce: str | None = None, require_binding: bool = False,
-               require_issuer_binding: bool = False, strict: bool = False) -> Verdict:
+               require_issuer_binding: bool = False, strict: bool = False,
+               leeway: datetime.timedelta = LEEWAY) -> Verdict:
     """Check an SD-JWT VC end to end and return what it says.
 
     ``anchors`` are the certificates a caller has decided to trust. ``now`` is passed rather than
@@ -171,6 +220,8 @@ def verify_eaa(*, token: str, anchors, now: datetime.datetime,
     """
     require_binding = require_binding or strict
     require_issuer_binding = require_issuer_binding or strict
+    if leeway < datetime.timedelta(0):
+        raise errors.NEGATIVE_LEEWAY(leeway=leeway)
     _demand_bounded(token)
     issuer_jwt, disclosures, binding = _split(token)
     header = _header(issuer_jwt)
@@ -181,11 +232,11 @@ def verify_eaa(*, token: str, anchors, now: datetime.datetime,
     certificates_checked, standing = _check_certificates(
         chain, anchors=anchors, resolver=crl_resolver, now=now, strict=strict)
     payload = _check_signature(issuer_jwt, chain[0])
-    _check_times(payload, now=now)
+    _check_times(payload, now=now, leeway=leeway)
     issuer_bound, unbound = _check_issuer(payload, chain[0], required=require_issuer_binding)
     claims = _resolve(payload, disclosures)
     bound, unproven = _check_binding(token, binding, payload, audience=audience, nonce=nonce,
-                                     now=now, required=require_binding)
+                                     now=now, required=require_binding, leeway=leeway)
     checked, unknown = _check_revocation(claims, anchors=anchors, now=now,
                                          resolver=status_resolver, strict=strict)
     noted = tuple(c for c in (unbound, unproven, unknown, standing) if c is not None)
@@ -339,7 +390,7 @@ def _split(token: str):
 
 
 def _check_binding(token: str, binding, payload: dict, *, audience, nonce, now,
-                   required) -> tuple[bool, Caveat | None]:
+                   required, leeway: datetime.timedelta = LEEWAY) -> tuple[bool, Caveat | None]:
     """Check the holder's proof of possession, and report whether one was checked.
 
     Absent is not the same as failed. An issuance-form credential legitimately carries no KB-JWT,
@@ -389,6 +440,18 @@ def _check_binding(token: str, binding, payload: dict, *, audience, nonce, now,
     if nonce is not None and claims.get("nonce") != nonce:
         raise errors.KEY_BINDING_MISMATCH(
             cause="it quotes a nonce this relying party did not choose")
+
+    signed_at = claims.get("iat")
+    if isinstance(signed_at, bool) or not isinstance(signed_at, int):
+        raise errors.KEY_BINDING_MISMATCH(
+            cause=f"its iat is {signed_at!r}, which is not a number of seconds")
+    if signed_at > int(now.timestamp()) + int(leeway.total_seconds()):
+        # A proof dated in the future is not a proof of anything yet. The nonce is what stops a
+        # replay, and this stops a holder from banking presentations against a nonce they expect
+        # to be given later.
+        raise errors.KEY_BINDING_MISMATCH(
+            cause=f"it was signed at {datetime.datetime.fromtimestamp(signed_at, datetime.UTC)}, "
+                  f"which is after {now}")
 
     return True, None
 
@@ -656,21 +719,24 @@ def _seconds(payload: dict, claim: str):
     return value
 
 
-def _check_times(payload: dict, *, now: datetime.datetime) -> None:
+def _check_times(payload: dict, *, now: datetime.datetime,
+                 leeway: datetime.timedelta = LEEWAY) -> None:
+    """The credential's own window, widened by ``leeway`` at both ends (see ``LEEWAY``)."""
     moment = int(now.timestamp())
+    slack = int(leeway.total_seconds())
 
     start = _seconds(payload, "nbf")
-    if start is not None and moment < start:
+    if start is not None and moment + slack < start:
         raise errors.NOT_YET_VALID(
             start=datetime.datetime.fromtimestamp(start, datetime.UTC), checked=now)
 
     expiry = _seconds(payload, "exp")
-    if expiry is not None and moment >= expiry:
+    if expiry is not None and moment - slack >= expiry:
         raise errors.EXPIRED(
             expiry=datetime.datetime.fromtimestamp(expiry, datetime.UTC), checked=now
         )
     issued = _seconds(payload, "iat")
-    if issued is not None and moment < issued:
+    if issued is not None and moment + slack < issued:
         raise errors.PREMATURE(
             issued=datetime.datetime.fromtimestamp(issued, datetime.UTC), checked=now
         )
@@ -708,9 +774,10 @@ def _resolve(payload: dict, encoded) -> dict:
     that matters most, because without it a disclosed ``iss`` quietly replaces the signed one and
     the resolved claims stop agreeing with the signature about who issued the credential.
     """
-    stated = payload.get(DIGEST_ALG_KEY, "sha-256")
-    if stated != "sha-256":
-        raise errors.UNKNOWN_DIGEST(alg=stated)
+    stated = payload.get(DIGEST_ALG_KEY, DEFAULT_DIGEST)
+    if not isinstance(stated, str) or stated not in DIGESTS:
+        raise errors.UNKNOWN_DIGEST(alg=stated, known=", ".join(DIGESTS))
+    hasher = DIGESTS[stated]
 
     available = {}
     for value in encoded:
@@ -728,7 +795,7 @@ def _resolve(payload: dict, encoded) -> dict:
 
         # Over the string as received, never over a re-encoding of what it decoded to. Two issuers
         # can serialize one array differently and each hashes what it actually emitted.
-        digest = _b64(hashlib.sha256(value.encode("ascii")).digest())
+        digest = _b64(hasher(value.encode("ascii")).digest())
         if digest in available:
             raise errors.DUPLICATE_DISCLOSURE()
         available[digest] = parsed

@@ -16,6 +16,12 @@ NOT_BEFORE = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)
 NOT_AFTER = datetime.datetime(2027, 1, 1, tzinfo=datetime.timezone.utc)
 
 
+def _b64url(raw: bytes) -> str:
+    from base64 import urlsafe_b64encode
+
+    return urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
 def _jose(private) -> ECKey:
     return ECKey.import_key(
         private.private_bytes(
@@ -237,6 +243,44 @@ class _Issuer:
         if digest_alg is None:
             return token
         return self._resign_with_digest_alg(token, digest_alg, header)
+
+    def remint_under(self, *, disclosures, digest_alg, hasher):
+        """Mint the same claims with digests recomputed under another algorithm.
+
+        Not the same thing as ``digest_alg=``, which only rewrites the ``_sd_alg`` string and
+        leaves sha-256 digests behind it — that one exists to make a *wrong* credential. This one
+        makes a right one under a different hash, which is what agility has to be tested against.
+        """
+        import datetime as _dt
+        import json
+
+        from joserfc import jws
+        from joserfc.jwk import ECKey
+
+        from arf_interop.certs import x5c_values, x5t_s256
+        from arf_interop.mint import TYP
+        from arf_interop.registry import registry
+
+        issued = _dt.datetime(2026, 8, 28, 12, 0, 0, tzinfo=_dt.timezone.utc)
+        payload = {
+            "vct": "urn:example:age",
+            "iss": self.issuer_url,
+            "iat": int(issued.timestamp()),
+            "exp": int(issued.timestamp()) + 3600,
+            "_sd": sorted(_b64url(hasher(d.encoded().encode("ascii")).digest())
+                          for d in disclosures),
+            "_sd_alg": digest_alg,
+        }
+        protected = {"alg": "ES256", "typ": TYP,
+                     "x5c": x5c_values([self.leaf, self.anchor]),
+                     "x5t#S256": x5t_s256(self.leaf)}
+        signed = jws.serialize_compact(
+            protected, json.dumps(payload, separators=(",", ":")).encode(),
+            ECKey.import_key(self.leaf_key.private_bytes(
+                serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption())),
+            registry=registry())
+        return "~".join([signed, *(d.encoded() for d in disclosures), ""])
 
     def _resign_with_digest_alg(self, token, digest_alg, header):
         """Re-sign the payload with a different _sd_alg, to exercise a verifier's refusal."""

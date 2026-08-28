@@ -216,7 +216,7 @@ def test_an_ed25519_issuer_can_sign_a_chain(ed25519_issuer):
 
 def test_an_unknown_digest_algorithm_is_refused(foreign_issuer, raises_code):
     """``_sd_alg`` is the issuer telling us how to recompute. An unknown one cannot be guessed at."""
-    token = foreign_issuer.mint(disclosures=DISCLOSURES, digest_alg="sha3-256")
+    token = foreign_issuer.mint(disclosures=DISCLOSURES, digest_alg="sha-1")
     with raises_code(errors.UNKNOWN_DIGEST):
         verify_eaa(token=token, anchors=[foreign_issuer.anchor], now=SOON)
 

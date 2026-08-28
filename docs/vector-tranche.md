@@ -126,6 +126,14 @@ to sha-256.
 **Exit:** all six accepted, the `sha3-512` foreign vector verifies, an unknown `_sd_alg` still
 refuses with a code, and minting still emits `sha-256` only.
 
+**Done** — `verify.DIGESTS`, `tests/test_digest_agility.py`, 26 rows, `this.i` @pw6kzt. One
+correction: the exit criterion said "the `sha3-512` foreign vector verifies", and it cannot. The
+EU library's `flat.json` is a *payload* — nine digests, no disclosures, no signature — so it proves
+the algorithm is one a maintained EU library ships and that its digests are the right length, and
+nothing end to end. The round-trip cases are ours, because the IETF reference implementation
+hardcodes sha-256 and cannot generate the others. Thinner in foreign evidence than T2 or T3, and
+said so in the module docstring rather than dressed up.
+
 ## T5 — Clock skew  `~6r2z`
 
 We compare timestamps exactly. Kotlin takes a `skew: Duration` and defaults key-binding `iat`
@@ -136,6 +144,12 @@ costume of a security control — the worst kind, because it looks correct in ev
 **Exit:** a `leeway` argument, defaulting to something defensible and small; tests at the boundary
 on both sides for `exp`, `nbf`, `iat` and key-binding `iat`; and a refusal that still happens when
 the skew is exceeded.
+
+**Done** — `verify.LEEWAY`, 30 seconds, `tests/test_clock_skew.py`, 17 rows, `this.i` @hn2vqe.
+Deliberately not applied to X.509 validity windows. It also turned up a gap rather than a tolerance:
+the key-binding JWT's `iat` was never read at all, so a holder could sign a proof dated next year
+and bank it, with only the nonce standing in the way — which is the attack a nonce exists to make
+hard, not the only defence a verifier should have.
 
 ## T6 — Decoy digests, and the test that proves they work  `~4pjp`
 

@@ -70,6 +70,7 @@ RAISED_BY = {
     "CERTIFICATE_REVOKED": "test_crl.py",
     "REVOCATION_UNVERIFIABLE": "test_caveats.py",
     "CERTIFICATE_STANDING_UNVERIFIABLE": "test_caveats.py",
+    "NEGATIVE_LEEWAY": "test_clock_skew.py",
 }
 """Where each code is provoked by a real operation, rather than constructed in a registry test."""
 

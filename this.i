@@ -199,3 +199,46 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         That number is the measured price of the doctrine and is a test rather than a claim.
         Tradeoff: two representations of the same fact, which can drift -- held together by an
         invariant test asserting the booleans and the caveat set can never disagree.
+    Digest agility on the way in, one algorithm on the way out = decision:
+      id: pw6kzt
+      why: >
+        RFC 9901 4.1.1 does not fix a hash; it points _sd_alg at IANA's Named Information Hash
+        Algorithm registry. A verifier that hardcodes sha-256 therefore refuses a conformant
+        credential FOR BEING CONFORMANT, which is an interop failure with no security story behind
+        it. eudi-lib-jvm-sdjwt-kt implements six and ships a sha3-512 payload as a test resource, so
+        this is observed rather than hypothetical. Implemented sha-256/384/512 and sha3-256/384/512
+        on the READ side as a fixed map rather than a lookup into hashlib: _sd_alg is
+        attacker-controlled, getattr(hashlib, name) would accept md5 and sha1 from a hostile
+        payload, and a second preimage for a disclosure is a claim substitution. The name comparison
+        is exact and case-sensitive, so SHA-256 is refused -- accepting a case variant means
+        accepting a name the specification does not define, which is how an attacker probes what a
+        verifier tolerates. THE MINT STILL EMITS sha-256 AND NOTHING ELSE: every algorithm you emit
+        is one a verifier has to have implemented, so breadth reading is a service and breadth
+        writing is a liability. Rejected a fallback to sha-256 on an unknown name, which would let
+        an attacker name an algorithm nobody checks and have digests compared under one they chose.
+        Tradeoff: the round-trip tests are ours rather than a foreign oracle's, because the IETF
+        reference implementation hardcodes sha-256 (common.py:48) and cannot generate the others.
+    Clocks are allowed to disagree by thirty seconds = decision:
+      id: hn2vqe
+      why: >
+        Exact timestamp comparison is an interop failure wearing the costume of a security control,
+        which is the worst kind because it looks correct in every test you wrote -- you set both
+        clocks. An issuer two seconds fast mints a credential whose iat is in the future and a
+        verifier comparing exactly refuses it as PREMATURE. RFC 7519 4.1.4 anticipates this and
+        allows "some small leeway, usually no more than a few minutes"; eudi-lib-jvm-sdjwt-kt takes
+        a skew Duration and defaults key-binding tolerance to five seconds; we had none. Chose
+        thirty seconds, applied SYMMETRICALLY to nbf, iat and exp, because the asymmetry cuts both
+        ways: a future iat is the issuer's clock and a just-past exp may be ours, and neither is a
+        decision about validity. Rejected a default of zero, which would leave the parameter inert
+        for exactly the callers who would not know to set it. NOT APPLIED TO X.509 VALIDITY: a
+        certificate's window is a CA's statement about a key's working life, measured in years, RFC
+        5280 has no notion of leeway, and a few seconds cannot be the difference -- stretching it
+        would be borrowing a JWT convention to loosen a PKI rule. A negative leeway is a coded
+        refusal rather than an absolute value, since silently reinterpreting an argument decides
+        something the caller thought they had decided. Tradeoff: thirty seconds is a tenth of the
+        life of a five-minute derivative, which is what this repo mints, so a caller verifying our
+        own artifacts wants leeway=timedelta(0) -- said in the LEEWAY docstring and asserted as a
+        row rather than left to be discovered. The work also found that the key-binding JWT's iat
+        was never read at all, so a holder could bank a proof dated in the future; the only thing in
+        the way was having to guess the nonce, which is the attack a nonce exists to make hard
+        rather than the only defence a verifier should have.

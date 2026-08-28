@@ -501,8 +501,12 @@ KEY_BINDING_ABSENT = ErrorCode(
 UNKNOWN_DIGEST = ErrorCode(
     "e.feature.unsupported.digest.f",
     "That payload asks for a digest algorithm I do not implement.",
-    detail="The payload names digest algorithm {alg}, and sha-256 is the only one I recompute.",
-    args=("alg",),
+    detail="The payload names digest algorithm {alg}, and I recompute {known}.",
+    args=("alg", "known"),
+    hint="Refused rather than falling back to sha-256, because a fallback would let an attacker "
+         "name an algorithm nobody checks and have the digests compared under one they chose. "
+         "Weak algorithms are absent from the map deliberately: a second preimage for a disclosure "
+         "is a claim substitution.",
 )
 
 # --- strict verification: a check that could not be performed, when the caller said refuse ---
@@ -528,4 +532,15 @@ CERTIFICATE_STANDING_UNVERIFIABLE = ErrorCode(
     args=("reason",),
     hint="Supply crl_resolver, or drop strict=. A chain that checks dates and signatures and stops "
          "there keeps trusting a certificate its own CA has disowned.",
+)
+
+
+NEGATIVE_LEEWAY = ErrorCode(
+    "e.input.format.leeway.f",
+    "Clock leeway cannot be negative.",
+    detail="A leeway of {leeway} would narrow every validity window rather than widening it.",
+    args=("leeway",),
+    hint="Leeway exists so two clocks slightly out of step still agree about a credential. A "
+         "negative value refuses credentials that are inside their own window, which is a "
+         "surprising thing to do by arithmetic rather than by decision.",
 )
