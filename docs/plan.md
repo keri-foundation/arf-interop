@@ -131,8 +131,19 @@ Add `vct`, `iss`, a short `exp`, `cnf`, and sign with a P-256 key whose certific
 
 *Watch the encodings — they differ, and the difference is silent.* Per RFC 7515, `x5c` is
 **standard** base64 over the DER and explicitly not base64url; `x5t#S256` is **base64url**,
-unpadded, of the SHA-256 over the DER. A test should assert both against a fixture rather than
-trusting either.
+unpadded, of the SHA-256 over the DER. Confirmed empirically 2026-08-28: a single self-signed
+P-256 certificate produced an `x5c` value containing both `+` and `/`, which base64url would have
+rendered differently and no test comparing lengths would have caught. Assert both against a
+fixture.
+
+*joserfc caps the protected header at 512 bytes, and `x5c` blows through it.* Found in the same
+smoke test: signing succeeded and `extract_compact` then raised `ExceededSizeError` on a header
+carrying one self-signed certificate. `JWSRegistry.max_header_length` is writable and raising it
+makes sign, extract and verify all round-trip with a large chain. So the mint and the verifier
+must share a configured registry — which they should anyway, since the verifier needs a header
+allowlist (below) and a registry is where that lives. Left at the default this would have surfaced
+as a mysterious failure in M5 against real EU tokens, whose chains are longer than anything we
+mint.
 
 *Also decide here:* `typ`. Draft-18 wants `dc+sd-jwt`; `vc+sd-jwt` is now a **W3C**-registered
 media type, so emitting it claims someone else's registration. Mint `dc+sd-jwt`, accept both on

@@ -9,7 +9,11 @@ authors = [{ name = "Bakobo" }]
 dependencies = [
     # heti verifies the ACDC and holds the KEL-governed signing key. Pinned to a commit for the
     # same reason heti pins keripy: this repo's correctness claims are about a specific substrate.
-    "heti @ git+https://github.com/bakobo/heti@744ce08",
+    # SSH rather than HTTPS because heti is private and every Bakobo developer has SSH keys, so a
+    # fresh clone needs no credential setup; CI has no SSH key and rewrites this to HTTPS carrying
+    # a Dependency Reader App token, which puts the cost of CI's credential model in CI. Same
+    # arrangement as bakobo/witness.
+    "heti @ git+ssh://git@github.com/bakobo/heti@744ce08273aee1c97f23ed7732320ff2d65f7f95",
     # The JOSE layer, and the reason this is its own repo rather than a heti module: heti's
     # consumers should not inherit a JWS stack. joserfc rather than the alternatives because it
     # is the only one that registers x5c/x5u/x5t#S256 as known header parameters AND validates

@@ -16,7 +16,42 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
+      # persist-credentials: false is load-bearing. checkout otherwise leaves an extraheader
+      # carrying the repo-scoped GITHUB_TOKEN, and that header beats the credentials the
+      # insteadOf rewrite below embeds in the URL — so every github.com fetch would authenticate
+      # as a token that cannot see heti, and fail with "Repository not found".
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # arf-interop depends on a private intra-org repo (heti) by git SHA. The Bakobo Dependency
+      # Reader App mints a short-lived, contents:read-only token so `uv sync` can fetch it.
+      # client-id is a public identifier, not a credential; only the private key is secret.
+      - name: Mint a token for private intra-org dependencies
+        id: dep-reader
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: Iv23liAQRlNEpCyR1RXt
+          private-key: ${{ secrets.DEP_READER_PRIVATE_KEY }}
+          owner: bakobo
+          repositories: heti
+
+      # Private deps are pinned by SSH URL, because every Bakobo developer has SSH keys and a
+      # fresh clone should need no credential setup. The runner has no SSH key, so it rewrites
+      # those URLs to HTTPS carrying the App token. The rewrite is here rather than in
+      # pyproject.toml so the cost of CI's credential model falls on CI.
+      - name: Authenticate git for private intra-org dependencies
+        env:
+          TOKEN: ${{ steps.dep-reader.outputs.token }}
+        run: |
+          git config --global \
+            url."https://x-access-token:${TOKEN}@github.com/".insteadOf "ssh://git@github.com/"
+
+      # Isolates "the credential is broken" from "dependency resolution is broken", which
+      # `uv sync` alone cannot distinguish. Uses the SSH form so it exercises the rewrite too.
+      - name: Verify private dependency access
+        run: git ls-remote ssh://git@github.com/bakobo/heti HEAD > /dev/null
+
       - name: Install uv
         uses: astral-sh/setup-uv@v7
         with:
