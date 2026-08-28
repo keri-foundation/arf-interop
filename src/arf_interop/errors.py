@@ -137,6 +137,43 @@ MALFORMED_DISCLOSURE = ErrorCode(
     args=("cause",),
 )
 
+# --- the rules RFC 9901 §7.1 states as MUST ---
+
+CLAIM_COLLISION = ErrorCode(
+    "e.input.format.attestation.disclosure.collision.f",
+    "A disclosed claim would replace one that already exists beside it.",
+    detail="The disclosure for {claim} collides with a claim already present at that level.",
+    args=("claim",),
+    hint="RFC 9901 §7.1 step 3(c)(ii)(3) says reject. Overwriting would let a disclosed iss or cnf "
+         "silently replace the signed one, so the resolved claims and the signature would disagree "
+         "about who issued the credential or which key it is bound to.",
+)
+
+RESERVED_DISCLOSURE_NAME = ErrorCode(
+    "e.input.format.attestation.disclosure.reserved.f",
+    "A disclosure claims a name reserved for bookkeeping.",
+    detail="A disclosure is named {claim}, which is structure rather than a claim.",
+    args=("claim",),
+    hint="RFC 9901 §7.1 step 3(c)(ii)(2). Allowing it would inject digests into the resolved "
+         "claims, where they read as data and are not.",
+)
+
+DUPLICATE_DIGEST = ErrorCode(
+    "e.input.format.attestation.digest.dup.f",
+    "The same digest appears more than once in the credential.",
+    detail="The digest {digest} is referenced more than once.",
+    args=("digest",),
+    hint="RFC 9901 §7.1 step 4, and it says directly or recursively — so once anywhere means once "
+         "everywhere.",
+)
+
+DUPLICATE_DISCLOSURE = ErrorCode(
+    "e.input.format.attestation.disclosure.dup.f",
+    "The same disclosure was sent more than once.",
+    hint="RFC 9901 §4. Keyed by digest a repeat collapses into one entry and disappears, so the "
+         "check that catches an invented disclosure would not catch a duplicated one.",
+)
+
 # --- the judgments ---
 
 BAD_SIGNATURE = ErrorCode(

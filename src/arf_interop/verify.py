@@ -483,22 +483,25 @@ def _check_times(payload: dict, *, now: datetime.datetime) -> None:
 ARRAY_ELEMENT_KEY = "..."
 """How RFC 9901 marks a withheld element inside an array: ``{"...": "<digest>"}``."""
 
+RESERVED_NAMES = (DIGEST_KEY, ARRAY_ELEMENT_KEY)
+"""Names a disclosure may never carry — they are structure, not claims (§7.1 step 3(c)(ii)(2))."""
+
 
 def _resolve(payload: dict, encoded) -> dict:
-    """Fold every disclosure into the claims, refusing any that no digest vouches for.
+    """Fold every disclosure into the claims, enforcing RFC 9901 §7.1's rules for a Verifier.
 
-    This is what makes selective disclosure mean anything. The ``~``-separated disclosures are not
-    covered by the signature, so anyone can append one; what stops that being a forgery is that
-    every disclosure has to be reachable from a digest inside the signed payload.
+    Reachability is what makes selective disclosure mean anything: the ``~``-separated disclosures
+    are not covered by the signature, so anyone can append one, and what stops that being a forgery
+    is that every disclosure must be reachable from a digest inside the signed payload. Reachable
+    rather than listed at the top — a disclosed value may carry its own ``_sd``, which the EU
+    reference issuer does — so resolution walks, and only a leftover at the end is a forgery.
 
-    *Reachable*, not *listed at the top*. A disclosed value may itself carry an ``_sd`` array, and
-    the disclosures it vouches for are legitimate even though the outer payload never names them —
-    RFC 9901 calls these recursive disclosures, and the EU reference issuer emits them. Resolution
-    therefore walks: each disclosure that is consumed can bring more into scope, and only when the
-    walk finishes is a leftover disclosure a forgery.
-
-    Arrays get the same treatment through their own marker, ``{"...": digest}``, whose disclosure
-    is a two-element ``[salt, value]`` rather than three.
+    Four further rules the specification states as MUST, each of which this once got wrong. A
+    digest may appear only once anywhere (step 4). A disclosure may be sent only once (§4). A
+    disclosure may not be named ``_sd`` or ``...`` (step 3(c)(ii)(2)). And a disclosed claim may
+    not collide with one already present at its level (step 3(c)(ii)(3)) — that last is the one
+    that matters most, because without it a disclosed ``iss`` quietly replaces the signed one and
+    the resolved claims stop agreeing with the signature about who issued the credential.
     """
     stated = payload.get(DIGEST_ALG_KEY, "sha-256")
     if stated != "sha-256":
@@ -515,14 +518,18 @@ def _resolve(payload: dict, encoded) -> dict:
                 cause=f"expected a 2- or 3-element array, got {type(parsed).__name__} "
                       f"of length {len(parsed) if isinstance(parsed, list) else 'n/a'}"
             )
-        # Over the string as received, never over a re-encoding of what it decoded to. Two issuers
-        # can serialize one array differently and each hashes what it actually emitted, so
-        # rebuilding the JSON here would reject every disclosure from an issuer whose separators
-        # differ from ours.
-        available[_b64(hashlib.sha256(value.encode("ascii")).digest())] = parsed
+        if len(parsed) == 3 and parsed[1] in RESERVED_NAMES:
+            raise errors.RESERVED_DISCLOSURE_NAME(claim=parsed[1])
 
-    used = set()
-    claims = _walk(payload, available, used)
+        # Over the string as received, never over a re-encoding of what it decoded to. Two issuers
+        # can serialize one array differently and each hashes what it actually emitted.
+        digest = _b64(hashlib.sha256(value.encode("ascii")).digest())
+        if digest in available:
+            raise errors.DUPLICATE_DISCLOSURE()
+        available[digest] = parsed
+
+    seen, used = set(), set()
+    claims = _walk(payload, available, used, seen)
 
     for digest, parsed in available.items():
         if digest not in used:
@@ -532,16 +539,24 @@ def _resolve(payload: dict, encoded) -> dict:
     return claims
 
 
-def _walk(node, available, used):
+def _note(digest: str, seen: set) -> None:
+    """Record a digest reference, refusing a second sighting anywhere in the structure."""
+    if digest in seen:
+        raise errors.DUPLICATE_DIGEST(digest=digest)
+    seen.add(digest)
+
+
+def _walk(node, available, used, seen):
     """Resolve one node, pulling in whatever its own ``_sd`` and ``...`` markers vouch for."""
     if isinstance(node, dict):
         resolved = {}
         for key, value in node.items():
             if key in (DIGEST_KEY, DIGEST_ALG_KEY):
                 continue
-            resolved[key] = _walk(value, available, used)
+            resolved[key] = _walk(value, available, used, seen)
 
         for digest in node.get(DIGEST_KEY) or ():
+            _note(digest, seen)
             parsed = available.get(digest)
             if parsed is None:
                 # A digest with no disclosure is the ordinary case: that claim was withheld.
@@ -552,24 +567,28 @@ def _walk(node, available, used):
                 )
             used.add(digest)
             _, name, value = parsed
-            resolved[name] = _walk(value, available, used)
+            if name in resolved:
+                raise errors.CLAIM_COLLISION(claim=name)
+            resolved[name] = _walk(value, available, used, seen)
         return resolved
 
     if isinstance(node, list):
         out = []
         for item in node:
             if isinstance(item, dict) and set(item) == {ARRAY_ELEMENT_KEY}:
-                parsed = available.get(item[ARRAY_ELEMENT_KEY])
+                digest = item[ARRAY_ELEMENT_KEY]
+                _note(digest, seen)
+                parsed = available.get(digest)
                 if parsed is None:
                     continue  # withheld element
                 if len(parsed) != 2:
                     raise errors.MALFORMED_DISCLOSURE(
                         cause="an array digest resolved to an object disclosure"
                     )
-                used.add(item[ARRAY_ELEMENT_KEY])
-                out.append(_walk(parsed[1], available, used))
+                used.add(digest)
+                out.append(_walk(parsed[1], available, used, seen))
             else:
-                out.append(_walk(item, available, used))
+                out.append(_walk(item, available, used, seen))
         return out
 
     return node
