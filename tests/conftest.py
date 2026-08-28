@@ -99,3 +99,50 @@ def holder_jwk():
         serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
     )
     return ECKey.import_key(public_pem)
+
+
+# --- heti facets, for the governance rows (M4) ---
+
+@pytest.fixture
+async def lockbox(tmp_path):
+    """An open lockbox. No witnesses, which keeps the rows fast and is not a posture claim."""
+    from heti.anchored.produce import Lockbox
+
+    with Lockbox.create(path=str(tmp_path / "box"), passcode="0123456789abcdefghijk") as box:
+        yield box
+
+
+@pytest.fixture
+async def p256_facet(lockbox):
+    """A facet on the only curve the EU ecosystem leaves us (heti @xln7d5dw)."""
+    from heti.anchored.produce import Algorithm
+
+    return await lockbox.mint(witnesses=(), toad=0, algorithm=Algorithm.P256)
+
+
+@pytest.fixture
+async def other_facet(lockbox):
+    """A second P-256 facet, so a certificate can be pointed at the wrong identifier."""
+    from heti.anchored.produce import Algorithm
+
+    return await lockbox.mint(witnesses=(), toad=0, algorithm=Algorithm.P256)
+
+
+@pytest.fixture
+async def ed25519_facet(lockbox):
+    """heti's default. Fine everywhere in the estate except in front of an EU verifier."""
+    return await lockbox.mint(witnesses=(), toad=0)
+
+
+@pytest.fixture
+def test_ca():
+    """A certificate authority for the tests.
+
+    Standing in for what M4 leaves open: whether the real CA is a delegated AID operating as an
+    issuing CA, or an external one. The governance property under test does not depend on that
+    choice, because it comes from the subject key and the KEL anchor rather than from the issuer.
+    """
+    ca_key = ec.generate_private_key(ec.SECP256R1())
+    cert = _certify(subject_key=ca_key, subject_name="arf-interop test CA",
+                    issuer_key=ca_key, issuer_name="arf-interop test CA", ca=True)
+    return cert, ca_key
