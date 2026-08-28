@@ -230,3 +230,23 @@ def test_a_list_whose_bits_do_not_decompress_is_refused(foreign_issuer, raises_c
 
     with raises_code(errors.MALFORMED_STATUS_LIST):
         read_status_list(token=token.encode(), anchors=[foreign_issuer.anchor], now=SOON_EU)
+
+
+def test_a_status_list_that_is_not_the_one_named_is_refused(foreign_issuer, synthetic_list,
+                                                            raises_code):
+    """**Binding ``sub`` to the URI is the only thing tying the list we got to the one asked for.**
+
+    The fetch is an HTTP request. Anyone who can influence it — DNS, a CDN, a stale cache, a
+    misconfigured endpoint — can serve a different list that is genuinely signed, chains to the
+    same anchor, and happens to have a clear bit at this index. Without this check that is a silent
+    revocation bypass.
+    """
+    made = synthetic_list(bits=1, statuses=[0, 1])
+    token = foreign_issuer.mint(disclosures=(), status={"status_list": {
+        "idx": 1, "uri": "https://example.test/the-real-list"}})
+
+    from arf_interop.verify import verify_eaa
+
+    with raises_code(errors.STATUS_LIST_MISMATCH):
+        verify_eaa(token=token, anchors=[foreign_issuer.anchor, made["anchors"][0]], now=SOON_EU,
+                   status_resolver=lambda uri: made["token"])

@@ -137,6 +137,108 @@ MALFORMED_DISCLOSURE = ErrorCode(
     args=("cause",),
 )
 
+# --- binding what the token claims to what the certificate says ---
+
+ISSUER_NOT_CERTIFIED = ErrorCode(
+    "e.proof.issuer.uncertified.f",
+    "The signing certificate does not vouch for the issuer this token claims.",
+    detail="The token claims iss {claimed}, and its certificate names {names}.",
+    args=("claimed", "names"),
+    hint="A chain walk proves some certificate under a trusted anchor signed this. It does not "
+         "prove which identity that certificate was issued for — and in a national PKI there are "
+         "thousands of end-entity certificates under one anchor.",
+)
+
+ISSUER_UNBINDABLE = ErrorCode(
+    "e.proof.issuer.unbindable.f",
+    "The signing certificate names nothing the issuer claim could be checked against.",
+    detail="The token claims iss {claimed} and its certificate carries no subjectAltName.",
+    args=("claimed",),
+    hint="Not a forgery — an absence. The EU reference issuer's own certificates carry no SAN, so "
+         "requiring the binding refuses them. Ask for it only where your issuers profile it.",
+)
+
+WRONG_TOKEN_TYPE = ErrorCode(
+    "e.input.format.attestation.typ.f",
+    "That token is not an SD-JWT VC.",
+    detail="The header declares typ {typ}; an SD-JWT VC declares one of {expected}.",
+    args=("typ", "expected"),
+    hint="The EUDI stack signs many JWT types with one PKI — status lists, request objects, "
+         "wallet attestations. Without this check any of them replays as a credential.",
+)
+
+BINDING_UNDERSPECIFIED = ErrorCode(
+    "e.input.missing.binding.f",
+    "Holder binding was required without saying what it should be bound to.",
+    hint="require_binding with no audience and no nonce verifies that some holder signed some "
+         "presentation at some time. Supply both, so a presentation captured elsewhere or "
+         "replayed later fails.",
+)
+
+# --- shapes that must be what they say they are ---
+
+MALFORMED_TIME = ErrorCode(
+    "e.input.format.attestation.time.f",
+    "A time claim is not a whole number of seconds.",
+    detail="The claim {claim} is {found}, which is not an integer timestamp.",
+    args=("claim", "found"),
+    hint="Comparing an int against a string raises rather than refuses, so the exception escaped "
+         "as a TypeError with no code — which breaks the promise that every refusal carries one.",
+)
+
+NOT_YET_VALID = ErrorCode(
+    "e.proof.attestation.notyet.f",
+    "That attestation is not in force yet.",
+    detail="It becomes valid at {start}, and this was checked at {checked}.",
+    args=("start", "checked"),
+    hint="nbf is the issuer post-dating a credential deliberately, which is different from a "
+         "clock disagreement over iat.",
+)
+
+MALFORMED_DIGEST_LIST = ErrorCode(
+    "e.input.format.attestation.sd.f",
+    "An _sd member is not a list of digest strings.",
+    detail="_sd is {found}.",
+    args=("found",),
+    hint="A string iterates as characters and a dict as keys, so neither refuses — they simply "
+         "match nothing, which is a silent accept.",
+)
+
+MALFORMED_ARRAY_MARKER = ErrorCode(
+    "e.input.format.attestation.marker.f",
+    "An array element carries a disclosure marker alongside other keys.",
+    hint='{"...": digest} is a placeholder for a withheld element and nothing else. Treated as '
+         "ordinary data, the raw digest reaches the caller dressed as a claim.",
+)
+
+TOO_DEEP = ErrorCode(
+    "e.input.range.attestation.depth.f",
+    "That payload nests deeper than I will walk.",
+    detail="Nesting exceeds {limit} levels.",
+    args=("limit",),
+    hint="The size bound limits bytes and this limits shape. Without it a hostile payload "
+         "exhausts the stack and the RecursionError escapes uncaught.",
+)
+
+NOT_A_SIGNING_CERTIFICATE = ErrorCode(
+    "e.proof.chain.leaf.f",
+    "The certificate that signed this is not entitled to sign credentials.",
+    detail="{subject} is {because}.",
+    args=("subject", "because"),
+    hint="A trust anchor presented as its own leaf validates itself and passes every other check, "
+         "because it really is its own issuer.",
+)
+
+STATUS_LIST_MISMATCH = ErrorCode(
+    "e.proof.statuslist.subject.f",
+    "The status list served does not identify itself as the one the credential named.",
+    detail="The credential points at {wanted}; the list says it is {found}.",
+    args=("wanted", "found"),
+    hint="Binding sub to the URI is the only thing tying the list you received to the list the "
+         "credential asked for. Without it, anyone who can influence that fetch can serve a "
+         "different genuinely-signed list whose bit is clear.",
+)
+
 # --- the rules RFC 9901 §7.1 states as MUST ---
 
 CLAIM_COLLISION = ErrorCode(

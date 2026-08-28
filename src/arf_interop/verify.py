@@ -8,9 +8,18 @@ to a TS 119 602 List of Trusted Entities (`bakobo/interop` tick 4c56).
 What is checked, precisely, because a verifier that silently skips one is worse than one that has
 none — the first invites reliance the second never asks for.
 
-*On the chain:* every link's signature; that each issuer was entitled to certify at all
-(BasicConstraints, and KeyUsage where present); validity windows; ``pathLenConstraint``; and name
-constraints for DNS, email and URI names. A name-constraint form outside that set is **refused**
+*On the token:* that ``typ`` names an SD-JWT VC at all, before anything else — the EUDI stack
+signs status lists, request objects and wallet attestations with one PKI, and without this any of
+them replays as a credential.
+
+*On the chain:* every link's signature; that the leaf is entitled to sign a credential rather than
+being a CA presented as its own leaf; that each issuer was entitled to certify (BasicConstraints,
+and KeyUsage where present); validity windows; ``pathLenConstraint``; and name constraints for
+DNS, email and URI names.
+
+*On the issuer:* ``iss`` against the names its certificate asserts. A mismatch always refuses; a
+certificate carrying no subjectAltName cannot be checked and reports ``issuer_bound=False``, since
+requiring it would refuse every credential the EU reference issuer emits. A name-constraint form outside that set is **refused**
 rather than skipped, since skipping means overriding a limit the CA imposed (@kfjykq3v).
 
 *On revocation:* Token Status List for the credential (@litpri) and CRL for the certificates
@@ -87,9 +96,18 @@ class Verdict:
     holder_bound: bool
     """Whether a holder proved possession of the key in ``cnf``.
 
-    Always ``False`` today, because key binding is not implemented. It is reported rather than
-    omitted precisely because a ``cnf`` claim reaches the caller through ``claims``: a relying
-    party reading one could otherwise assume a holder proof was checked, and nothing checked it.
+    ``False`` for an issuance-form credential, which legitimately carries no key-binding JWT — the
+    EU issues exactly those. Reported rather than omitted because a ``cnf`` claim reaches the
+    caller through ``claims``, and a relying party reading one would otherwise assume a holder
+    proof was checked.
+    """
+
+    issuer_bound: bool
+    """Whether ``iss`` was checked against a name the signing certificate asserts.
+
+    ``False`` means the certificate carried no subjectAltName to check against, not that a check
+    failed — a mismatch is always a refusal. Every one of the EU reference issuer's certificates
+    is in this position, so this cannot be required by default without rejecting the real thing.
     """
 
 
@@ -103,7 +121,8 @@ def _b64(raw: bytes) -> str:
 
 def verify_eaa(*, token: str, anchors, now: datetime.datetime,
                status_resolver=None, crl_resolver=None, audience: str | None = None,
-               nonce: str | None = None, require_binding: bool = False) -> Verdict:
+               nonce: str | None = None, require_binding: bool = False,
+               require_issuer_binding: bool = False) -> Verdict:
     """Check an SD-JWT VC end to end and return what it says.
 
     ``anchors`` are the certificates a caller has decided to trust. ``now`` is passed rather than
@@ -127,6 +146,7 @@ def verify_eaa(*, token: str, anchors, now: datetime.datetime,
     _demand_bounded(token)
     issuer_jwt, disclosures, binding = _split(token)
     header = _header(issuer_jwt)
+    _demand_credential_type(header)
     chain = _chain(header)
     _check_thumbprint(header, chain[0])
     _check_chain(chain, anchors=anchors, now=now)
@@ -134,13 +154,55 @@ def verify_eaa(*, token: str, anchors, now: datetime.datetime,
                                                now=now)
     payload = _check_signature(issuer_jwt, chain[0])
     _check_times(payload, now=now)
+    issuer_bound = _check_issuer(payload, chain[0], required=require_issuer_binding)
     claims = _resolve(payload, disclosures)
     bound = _check_binding(token, binding, payload, audience=audience, nonce=nonce,
                            now=now, required=require_binding)
     checked = _check_revocation(claims, anchors=anchors, now=now, resolver=status_resolver)
     return Verdict(claims=claims, issuer=claims.get("iss"), certificate=chain[0],
                    certificates_checked=certificates_checked,
-                   revocation_checked=checked, holder_bound=bound)
+                   revocation_checked=checked, holder_bound=bound,
+                   issuer_bound=issuer_bound)
+
+
+CREDENTIAL_TYPES = ("dc+sd-jwt", "vc+sd-jwt")
+"""``dc+sd-jwt`` is draft-18's media type; ``vc+sd-jwt`` is what issuers predating the rename emit.
+
+Both are accepted on ingest and only the first is minted (`bakobo/interop` tick 7ytt). Checking at
+all is the point: the EUDI stack signs status lists, request objects and wallet attestations with
+the same PKI, and without this any of them replays as a credential.
+"""
+
+
+def _demand_credential_type(header: dict) -> None:
+    typ = header.get("typ")
+    if typ not in CREDENTIAL_TYPES:
+        raise errors.WRONG_TOKEN_TYPE(typ=typ, expected=", ".join(CREDENTIAL_TYPES))
+
+
+def _check_issuer(payload: dict, leaf: x509.Certificate, *, required: bool) -> bool:
+    """Bind the ``iss`` claim to a name the signing certificate actually asserts.
+
+    The chain walk proves *a* certificate under a trusted anchor signed this. It says nothing about
+    which identity that certificate was issued for, and a national PKI has thousands of end-entity
+    certificates under one anchor — so without this, any holder of any of them can claim to be a
+    member state's PID provider.
+
+    A certificate carrying no subjectAltName cannot be checked against, which is not a forgery but
+    an absence. Every EU reference-issuer certificate is in that position, so requiring the binding
+    by default would refuse the credentials this repo exists to read. The caller asks instead.
+    """
+    claimed = payload.get("iss")
+    names = [n.value for n in _names_of(leaf)]
+
+    if not names:
+        if required:
+            raise errors.ISSUER_UNBINDABLE(claimed=claimed)
+        return False
+
+    if claimed not in names:
+        raise errors.ISSUER_NOT_CERTIFIED(claimed=claimed, names=", ".join(names))
+    return True
 
 
 def _check_certificates(chain, *, anchors, resolver, now) -> bool:
@@ -170,7 +232,13 @@ def _check_revocation(claims: dict, *, anchors, now, resolver) -> bool:
     if resolver is None or not isinstance(reference, dict):
         return False
 
-    found = read_status_list(token=resolver(reference.get("uri")), anchors=anchors, now=now)
+    wanted = reference.get("uri")
+    found = read_status_list(token=resolver(wanted), anchors=anchors, now=now)
+    if found.uri != wanted:
+        # The only thing tying the list we received to the list the credential asked for. Without
+        # it, anyone who can influence that fetch serves a different, genuinely signed, anchor-
+        # valid list whose bit at this index happens to be clear.
+        raise errors.STATUS_LIST_MISMATCH(wanted=wanted, found=found.uri)
     standing = found.status(reference.get("idx"))
     if standing is not Status.VALID:
         raise errors.REVOKED(index=reference.get("idx"), status=standing.name)
@@ -204,6 +272,9 @@ def _check_binding(token: str, binding, payload: dict, *, audience, nonce, now, 
     says so, and one that does not gets told what it got.
     """
     from .holder import TYP as KB_TYP, sd_hash
+
+    if required and (audience is None or nonce is None):
+        raise errors.BINDING_UNDERSPECIFIED()
 
     if binding is None:
         if required:
@@ -304,6 +375,8 @@ def _check_chain(chain, *, anchors, now: datetime.datetime) -> None:
             raise errors.AMBIGUOUS_ANCHOR(subject=name)
         trusted[name] = anchor
 
+    _demand_signing_certificate(chain[0])
+
     for depth, (lower, upper) in enumerate(zip(chain, list(chain[1:]) + [None])):
         issuer = upper or trusted.get(lower.issuer.rfc4514_string())
         if issuer is None:
@@ -401,6 +474,33 @@ def _within(name, subtree) -> bool:
     return host == limit or host.endswith("." + limit)
 
 
+def _demand_signing_certificate(leaf: x509.Certificate) -> None:
+    """Refuse a certificate that is not entitled to sign a credential.
+
+    A trust anchor handed to us as its own leaf validates itself and passes everything else — it
+    really is its own issuer, it really is a CA, and a chain of one has no intermediates. What it
+    is not is a signer of attestations, which its own extensions say: the EU leaf carries
+    ``ca=False`` and ``keyUsage=digitalSignature``, and its CA carries the opposite of both.
+    """
+    try:
+        basic = leaf.extensions.get_extension_for_class(x509.BasicConstraints).value
+    except x509.ExtensionNotFound:
+        basic = None
+    if basic is not None and basic.ca:
+        raise errors.NOT_A_SIGNING_CERTIFICATE(
+            subject=leaf.subject.rfc4514_string(),
+            because="a certificate authority, not an end entity")
+
+    try:
+        usage = leaf.extensions.get_extension_for_class(x509.KeyUsage).value
+    except x509.ExtensionNotFound:
+        return
+    if not usage.digital_signature:
+        raise errors.NOT_A_SIGNING_CERTIFICATE(
+            subject=leaf.subject.rfc4514_string(),
+            because="declared for something other than signing")
+
+
 def _demand_may_certify(issuer: x509.Certificate, *, signed: x509.Certificate) -> None:
     """Refuse an issuer that was never entitled to certify anything.
 
@@ -466,14 +566,35 @@ def _check_signature(issuer_jwt: str, leaf: x509.Certificate) -> dict:
     return json.loads(checked.payload)
 
 
+def _seconds(payload: dict, claim: str):
+    """A time claim as an integer, refusing anything that is not one.
+
+    ``bool`` is excluded deliberately: it is an ``int`` in Python, so ``exp: true`` would compare
+    as 1 and silently mean 1970. Comparing against a string raises instead, and that exception
+    escaped as a bare TypeError with no code — breaking the promise that every refusal carries one.
+    """
+    value = payload.get(claim)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise errors.MALFORMED_TIME(claim=claim, found=repr(value))
+    return value
+
+
 def _check_times(payload: dict, *, now: datetime.datetime) -> None:
     moment = int(now.timestamp())
-    expiry = payload.get("exp")
+
+    start = _seconds(payload, "nbf")
+    if start is not None and moment < start:
+        raise errors.NOT_YET_VALID(
+            start=datetime.datetime.fromtimestamp(start, datetime.UTC), checked=now)
+
+    expiry = _seconds(payload, "exp")
     if expiry is not None and moment >= expiry:
         raise errors.EXPIRED(
             expiry=datetime.datetime.fromtimestamp(expiry, datetime.UTC), checked=now
         )
-    issued = payload.get("iat")
+    issued = _seconds(payload, "iat")
     if issued is not None and moment < issued:
         raise errors.PREMATURE(
             issued=datetime.datetime.fromtimestamp(issued, datetime.UTC), checked=now
@@ -482,6 +603,15 @@ def _check_times(payload: dict, *, now: datetime.datetime) -> None:
 
 ARRAY_ELEMENT_KEY = "..."
 """How RFC 9901 marks a withheld element inside an array: ``{"...": "<digest>"}``."""
+
+MAX_DEPTH = 64
+"""How deep a payload may nest.
+
+The size bound limits bytes; this limits shape. 256 KiB of ``[[[[`` is tens of thousands of levels
+and ``_walk`` recurses per level, so without this a hostile payload exhausts the stack and the
+RecursionError escapes uncaught — outside the error contract entirely. Real credentials nest two
+or three deep, so this is nowhere near anything legitimate.
+"""
 
 RESERVED_NAMES = (DIGEST_KEY, ARRAY_ELEMENT_KEY)
 """Names a disclosure may never carry — they are structure, not claims (§7.1 step 3(c)(ii)(2))."""
@@ -529,7 +659,7 @@ def _resolve(payload: dict, encoded) -> dict:
         available[digest] = parsed
 
     seen, used = set(), set()
-    claims = _walk(payload, available, used, seen)
+    claims = _walk(payload, available, used, seen, depth=0)
 
     for digest, parsed in available.items():
         if digest not in used:
@@ -546,16 +676,25 @@ def _note(digest: str, seen: set) -> None:
     seen.add(digest)
 
 
-def _walk(node, available, used, seen):
+def _walk(node, available, used, seen, *, depth):
     """Resolve one node, pulling in whatever its own ``_sd`` and ``...`` markers vouch for."""
+    if depth > MAX_DEPTH:
+        raise errors.TOO_DEEP(limit=MAX_DEPTH)
+
     if isinstance(node, dict):
         resolved = {}
         for key, value in node.items():
             if key in (DIGEST_KEY, DIGEST_ALG_KEY):
                 continue
-            resolved[key] = _walk(value, available, used, seen)
+            resolved[key] = _walk(value, available, used, seen, depth=depth + 1)
 
-        for digest in node.get(DIGEST_KEY) or ():
+        listed = node.get(DIGEST_KEY)
+        if listed is not None and (
+                not isinstance(listed, list)
+                or any(not isinstance(d, str) for d in listed)):
+            raise errors.MALFORMED_DIGEST_LIST(found=repr(listed)[:80])
+
+        for digest in listed or ():
             _note(digest, seen)
             parsed = available.get(digest)
             if parsed is None:
@@ -569,13 +708,17 @@ def _walk(node, available, used, seen):
             _, name, value = parsed
             if name in resolved:
                 raise errors.CLAIM_COLLISION(claim=name)
-            resolved[name] = _walk(value, available, used, seen)
+            resolved[name] = _walk(value, available, used, seen, depth=depth + 1)
         return resolved
 
     if isinstance(node, list):
         out = []
         for item in node:
-            if isinstance(item, dict) and set(item) == {ARRAY_ELEMENT_KEY}:
+            if isinstance(item, dict) and ARRAY_ELEMENT_KEY in item:
+                if set(item) != {ARRAY_ELEMENT_KEY}:
+                    # A placeholder carries the marker and nothing else. Walked as ordinary data,
+                    # the raw digest reaches the caller dressed as a claim.
+                    raise errors.MALFORMED_ARRAY_MARKER()
                 digest = item[ARRAY_ELEMENT_KEY]
                 _note(digest, seen)
                 parsed = available.get(digest)
@@ -586,9 +729,9 @@ def _walk(node, available, used, seen):
                         cause="an array digest resolved to an object disclosure"
                     )
                 used.add(digest)
-                out.append(_walk(parsed[1], available, used, seen))
+                out.append(_walk(parsed[1], available, used, seen, depth=depth + 1))
             else:
-                out.append(_walk(item, available, used, seen))
+                out.append(_walk(item, available, used, seen, depth=depth + 1))
         return out
 
     return node

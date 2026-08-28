@@ -175,7 +175,8 @@ def test_an_x5c_entry_that_is_not_a_certificate_is_refused(foreign_issuer, raise
 
     token = foreign_issuer.mint(disclosures=())
     head = urlsafe_b64encode(
-        json.dumps({"alg": "ES256", "x5c": ["bm90LWEtY2VydA=="]}).encode()
+        json.dumps({"alg": "ES256", "typ": "dc+sd-jwt",
+                    "x5c": ["bm90LWEtY2VydA=="]}).encode()
     ).rstrip(b"=").decode()
     rest = token.split(".", 1)[1]
     with raises_code(errors.MALFORMED_CHAIN):
@@ -428,7 +429,7 @@ def test_a_ca_that_declares_key_cert_sign_may_certify(foreign_issuer):
 
 # --- recursive and array disclosures (RFC 9901), found by the real EU vector ---
 
-def _sign_payload(issuer, payload, disclosures):
+def _sign_payload(issuer, payload, disclosures, typ="dc+sd-jwt"):
     """Sign an arbitrary payload as this issuer, so a shape can be tested that no minter emits."""
     import json
 
@@ -443,7 +444,7 @@ def _sign_payload(issuer, payload, disclosures):
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
         serialization.NoEncryption()))
     signed = jws.serialize_compact(
-        {"alg": "ES256", "typ": "dc+sd-jwt",
+        {"alg": "ES256", "typ": typ,
          "x5c": x5c_values([issuer.leaf, issuer.anchor]),
          "x5t#S256": x5t_s256(issuer.leaf)},
         json.dumps(payload, separators=(",", ":")).encode(), key, registry=registry())

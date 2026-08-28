@@ -537,3 +537,57 @@ def revoked_issuer():
             serialization.NoEncryption())),
         header={"x5c": x5c_values([leaf, anchor]), "x5t#S256": x5t_s256(leaf)})
     return token, anchor, crl
+
+
+@pytest.fixture
+def two_leaves():
+    """One anchor, two end-entity certificates — the shape of a real national PKI.
+
+    Mallory holds a legitimate certificate under the same authority as the honest issuer, which is
+    the ordinary situation: thousands of relying parties, wallet providers and attestation
+    providers all chain to one member-state anchor.
+    """
+    from cryptography import x509
+    from joserfc.jwk import ECKey
+
+    from arf_interop.certs import x5c_values, x5t_s256
+    from arf_interop.mint import sign_sd_jwt
+
+    ca_key = ec.generate_private_key(ec.SECP256R1())
+    anchor = _certify(subject_key=ca_key, subject_name="Member State CA",
+                      issuer_key=ca_key, issuer_name="Member State CA", ca=True)
+
+    def leaf_with(name, uri):
+        key = ec.generate_private_key(ec.SECP256R1())
+        cert = (
+            x509.CertificateBuilder()
+            .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)]))
+            .issuer_name(anchor.subject).public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(NOT_BEFORE).not_valid_after(NOT_AFTER)
+            .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+            .add_extension(x509.SubjectAlternativeName(
+                [x509.UniformResourceIdentifier(uri)]), False)
+            .sign(ca_key, hashes.SHA256())
+        )
+        return cert, key
+
+    issued = datetime.datetime(2026, 8, 28, 12, 0, tzinfo=datetime.timezone.utc)
+
+    def token_from(cert, key, claimed_iss):
+        return sign_sd_jwt(
+            disclosures=(),
+            claims={"vct": "urn:eudi:pid:1", "iss": claimed_iss,
+                    "iat": int(issued.timestamp()) - 60,
+                    "exp": int(issued.timestamp()) + 3600},
+            key=ECKey.import_key(key.private_bytes(
+                serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption())),
+            header={"x5c": x5c_values([cert, anchor]), "x5t#S256": x5t_s256(cert)})
+
+    mallory_cert, mallory_key = leaf_with("Mallory Ltd RP", "https://mallory.example")
+    honest_cert, honest_key = leaf_with("PID Provider", "https://pid.gov.example")
+
+    return (anchor,
+            token_from(mallory_cert, mallory_key, "https://pid.gov.example"),
+            token_from(honest_cert, honest_key, "https://pid.gov.example"))
