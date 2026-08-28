@@ -55,8 +55,15 @@ class Disclosure:
     def decoded(self) -> str:
         """The JSON array before encoding: ``[salt, name, value]``.
 
-        Separators are tightened because the encoded form is what gets hashed, so any whitespace
-        choice here changes the digest. Stating it beats inheriting json's default.
+        The separators are the **spaced** ones, which is json's own default and what the IETF
+        reference implementation emits. They are stated rather than inherited because the encoded
+        form is what gets hashed, so tightening them to ``(",", ":")`` would change the digest of
+        every disclosure this mints -- a thing a maintainer might well do on sight, having noticed
+        that ``mint._json_bytes`` uses the compact form for the payload.
+
+        No verifier depends on this. A disclosure is digested as received rather than as we would
+        have written it, so an issuer using either form interoperates. This governs only what we
+        emit.
         """
         return json.dumps([self.salt, self.name, self.value], separators=(", ", ": "))
 

@@ -116,8 +116,18 @@ _KEYS: dict = {}
 
 
 def jose_key_for(cert) -> ECKey:
-    """The joserfc key matching a certificate the ``chain`` fixture made."""
-    return _jose(_KEYS[cert.fingerprint(hashes.SHA256())])
+    """The joserfc key matching a certificate the ``chain`` fixture made.
+
+    Only certificates that fixture produced, since it is what registers them -- a coupling worth
+    naming, because the failure otherwise arrives as a bare KeyError on a fingerprint.
+    """
+    try:
+        return _jose(_KEYS[cert.fingerprint(hashes.SHA256())])
+    except KeyError:
+        raise AssertionError(
+            f"no private key is registered for {cert.subject.rfc4514_string()}. jose_key_for only "
+            f"knows certificates the `chain` fixture made; request that fixture in this test."
+        ) from None
 
 
 @pytest.fixture
@@ -376,3 +386,40 @@ async def bridge(lockbox, test_ca):
     )
     await anchor_certificate(facet=facet, cert=cert)
     return _Bridge(lockbox=lockbox, facet=facet, cert=cert, anchor=test_ca[0])
+
+
+@pytest.fixture
+def forger(foreign_issuer):
+    """A forged chain built from an ordinary end-entity certificate (panel finding SEC-F1).
+
+    Mallory holds a perfectly legitimate non-CA leaf under the same anchor -- the sort of thing any
+    relying party has. She signs a new certificate with it, names herself a PID provider, and
+    presents leaf-signed-by-leaf-signed-by-anchor. Every link really is signed by the one above it;
+    what she was never entitled to do is certify anything at all.
+    """
+    from joserfc.jwk import ECKey
+
+    from arf_interop.certs import x5c_values, x5t_s256
+    from arf_interop.mint import sign_sd_jwt
+
+    mallory_key = ec.generate_private_key(ec.SECP256R1())
+    mallory_leaf = _certify(subject_key=mallory_key, subject_name="Mallory Ltd",
+                            issuer_key=foreign_issuer.ca_key, issuer_name="Example EU CA", ca=False)
+
+    forged_key = ec.generate_private_key(ec.SECP256R1())
+    forged = _certify(subject_key=forged_key, subject_name="Bank of Somewhere PID Provider",
+                      issuer_key=mallory_key, issuer_name="Mallory Ltd", ca=False)
+
+    import datetime as _dt
+    issued = _dt.datetime(2026, 8, 28, 12, 0, 0, tzinfo=_dt.timezone.utc)
+    token = sign_sd_jwt(
+        disclosures=(),
+        claims={"vct": "urn:eudi:pid:1", "iss": "https://bank.example",
+                "iat": int(issued.timestamp()), "exp": int(issued.timestamp()) + 3600},
+        key=ECKey.import_key(forged_key.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption())),
+        header={"x5c": x5c_values([forged, mallory_leaf, foreign_issuer.anchor]),
+                "x5t#S256": x5t_s256(forged)},
+    )
+    return token, foreign_issuer.anchor

@@ -237,3 +237,188 @@ def test_an_oversized_presentation_is_refused_before_it_is_parsed(foreign_issuer
     token = foreign_issuer.mint(disclosures=()) + "A" * MAX_TOKEN_BYTES
     with raises_code(errors.OVERSIZE_TOKEN):
         verify_eaa(token=token, anchors=[foreign_issuer.anchor], now=SOON)
+
+
+# --- panel findings, 2026-08-28 review (reviews/2026-08-28-m1-m5-complete/) ---
+
+def test_a_non_ca_certificate_cannot_act_as_an_issuer(forger, raises_code):
+    """SEC-F1. **Issuer impersonation, and the worst thing the panel found.**
+
+    Signature-checking each link is not enough. Anyone holding an ordinary end-entity certificate
+    under a trusted anchor -- any relying party's own cert, say -- can sign a new certificate with
+    that key, name themselves whatever issuer they like, and present the lot as a chain. Every link
+    verifies, because every link really was signed by the one above it. What makes it a forgery is
+    that a leaf was never entitled to certify anything, which is precisely what BasicConstraints
+    says and what this had never read.
+    """
+    token, anchor = forger
+    with raises_code(errors.NOT_A_CA):
+        verify_eaa(token=token, anchors=[anchor], now=SOON)
+
+
+def test_a_disclosure_is_digested_as_received_not_as_we_would_have_written_it(foreign_issuer):
+    """TST-F1. RFC 9901 hashes the base64url string on the wire, not our idea of it.
+
+    Two issuers can serialize the same [salt, name, value] array differently -- ``["a","b",1]`` and
+    ``["a", "b", 1]`` are both valid JSON -- and each hashes whatever it actually emitted. Decoding
+    a disclosure and re-encoding it before digesting silently assumes every issuer writes JSON the
+    way we do, so a compliant issuer using compact separators has every disclosure rejected as
+    unvouched.
+
+    This passed the oracle rows only because the IETF reference implementation happens to use the
+    spaced form. That is a coincidence, not a proof.
+    """
+    import base64
+    import hashlib
+    import json
+
+    from arf_interop.mint import assemble, serialize
+    from joserfc import jws
+    from joserfc.jwk import ECKey
+    from cryptography.hazmat.primitives import serialization as crypto_serialization
+
+    from arf_interop.certs import x5c_values, x5t_s256
+
+    # An issuer that writes compact JSON, which is the commoner choice.
+    compact = json.dumps(["0ABsalt", "age_over_21", True], separators=(",", ":"))
+    encoded = base64.urlsafe_b64encode(compact.encode()).rstrip(b"=").decode()
+    digest = base64.urlsafe_b64encode(
+        hashlib.sha256(encoded.encode()).digest()
+    ).rstrip(b"=").decode()
+
+    payload = {
+        "vct": "urn:example:age", "iss": "https://issuer.test",
+        "iat": int(ISSUED.timestamp()), "exp": int(ISSUED.timestamp()) + 3600,
+        "_sd": [digest], "_sd_alg": "sha-256",
+    }
+    key = ECKey.import_key(foreign_issuer.leaf_key.private_bytes(
+        crypto_serialization.Encoding.PEM, crypto_serialization.PrivateFormat.PKCS8,
+        crypto_serialization.NoEncryption()))
+    from arf_interop.registry import registry
+    signed = jws.serialize_compact(
+        {"alg": "ES256", "typ": "dc+sd-jwt",
+         "x5c": x5c_values([foreign_issuer.leaf, foreign_issuer.anchor]),
+         "x5t#S256": x5t_s256(foreign_issuer.leaf)},
+        json.dumps(payload, separators=(",", ":")).encode(), key, registry=registry())
+    token = f"{signed}~{encoded}~"
+
+    verdict = verify_eaa(token=token, anchors=[foreign_issuer.anchor], now=SOON)
+    assert verdict.claims["age_over_21"] is True
+
+
+def test_a_verdict_says_whether_holder_binding_was_checked(foreign_issuer):
+    """SEC-F2. ``cnf`` is minted and never enforced, so the verdict has to say so.
+
+    A relying party reading ``cnf`` off the claims could reasonably assume the token was bound to
+    a holder who proved possession. Nothing here checked that, and a bearer presentation of a
+    cnf-bearing token verifies for anybody within its lifetime. Saying nothing lets the caller
+    make an assumption this code has not earned.
+    """
+    token = foreign_issuer.mint(disclosures=DISCLOSURES)
+    verdict = verify_eaa(token=token, anchors=[foreign_issuer.anchor], now=SOON)
+    assert verdict.holder_bound is False
+
+
+def test_two_anchors_sharing_a_subject_name_are_refused(foreign_issuer, other_issuer, raises_code):
+    """SEC-F3. Keying anchors by subject DN silently drops one of a colliding pair.
+
+    A DN is not unique -- two authorities can pick the same common name -- and quietly trusting
+    whichever was passed last means a caller who supplied two anchors is relying on one they
+    cannot identify. Refusing is honest; picking is not.
+    """
+    from tests.conftest import _certify
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    # A different authority that happens to have chosen the same common name.
+    twin_key = ec.generate_private_key(ec.SECP256R1())
+    twin = _certify(subject_key=twin_key, subject_name="Example EU CA",
+                    issuer_key=twin_key, issuer_name="Example EU CA", ca=True)
+    assert twin.subject == foreign_issuer.anchor.subject
+    assert twin != foreign_issuer.anchor
+
+    token = foreign_issuer.mint(disclosures=())
+    with raises_code(errors.AMBIGUOUS_ANCHOR):
+        verify_eaa(token=token, anchors=[foreign_issuer.anchor, twin], now=SOON)
+
+
+def test_a_certificate_with_no_basic_constraints_cannot_certify(foreign_issuer, raises_code):
+    """An unasserted CA is not one. BasicConstraints is optional in X.509 and its absence is a no.
+
+    Treating "said nothing" as "is a CA" would leave the same forgery open through a certificate
+    profile that simply omits the extension.
+    """
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    from arf_interop.verify import _demand_may_certify
+    from tests.conftest import NOT_AFTER, NOT_BEFORE
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Silent CA")])
+    bare = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
+            .public_key(key.public_key()).serial_number(x509.random_serial_number())
+            .not_valid_before(NOT_BEFORE).not_valid_after(NOT_AFTER)
+            .sign(key, hashes.SHA256()))
+
+    with raises_code(errors.NOT_A_CA):
+        _demand_may_certify(bare, signed=foreign_issuer.leaf)
+
+
+def test_a_ca_without_key_cert_sign_cannot_certify(foreign_issuer, raises_code):
+    """A CA whose keyUsage omits keyCertSign is telling you not to use it for this.
+
+    keyUsage is optional, so its absence is not a refusal -- but present-and-withholding is.
+    """
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    from arf_interop.verify import _demand_may_certify
+    from tests.conftest import NOT_AFTER, NOT_BEFORE
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Restricted CA")])
+    restricted = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
+                  .public_key(key.public_key()).serial_number(x509.random_serial_number())
+                  .not_valid_before(NOT_BEFORE).not_valid_after(NOT_AFTER)
+                  .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+                  .add_extension(x509.KeyUsage(
+                      digital_signature=True, content_commitment=False, key_encipherment=False,
+                      data_encipherment=False, key_agreement=False, key_cert_sign=False,
+                      crl_sign=False, encipher_only=False, decipher_only=False), critical=True)
+                  .sign(key, hashes.SHA256()))
+
+    with raises_code(errors.NOT_A_CA):
+        _demand_may_certify(restricted, signed=foreign_issuer.leaf)
+
+
+def test_a_ca_that_declares_key_cert_sign_may_certify(foreign_issuer):
+    """The permitting side of the keyUsage check, so the refusal above is discrimination.
+
+    A real EU CA states keyUsage and includes keyCertSign. Without this row the check would pass
+    its tests while rejecting every properly-profiled authority, and nothing would say so.
+    """
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    from arf_interop.verify import _demand_may_certify
+    from tests.conftest import NOT_AFTER, NOT_BEFORE
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Properly Profiled CA")])
+    proper = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
+              .public_key(key.public_key()).serial_number(x509.random_serial_number())
+              .not_valid_before(NOT_BEFORE).not_valid_after(NOT_AFTER)
+              .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+              .add_extension(x509.KeyUsage(
+                  digital_signature=False, content_commitment=False, key_encipherment=False,
+                  data_encipherment=False, key_agreement=False, key_cert_sign=True,
+                  crl_sign=True, encipher_only=False, decipher_only=False), critical=True)
+              .sign(key, hashes.SHA256()))
+
+    _demand_may_certify(proper, signed=foreign_issuer.leaf)  # no refusal is the assertion

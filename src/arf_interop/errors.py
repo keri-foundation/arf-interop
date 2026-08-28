@@ -180,6 +180,25 @@ NO_ANCHOR = ErrorCode(
     hint="The certificate may be perfectly good. Nobody you trust vouches for it.",
 )
 
+NOT_A_CA = ErrorCode(
+    "e.proof.chain.not-a-ca.f",
+    "A certificate in the chain issued another without being entitled to.",
+    detail="{subject} signed {signed}, but its BasicConstraints do not make it a CA.",
+    args=("subject", "signed"),
+    hint="Checking each link's signature is not enough on its own. Any end-entity certificate "
+         "under a trusted anchor can sign a new one, so a chain that never asks who was allowed "
+         "to certify lets any holder of an ordinary leaf impersonate any issuer.",
+)
+
+AMBIGUOUS_ANCHOR = ErrorCode(
+    "e.input.format.anchor.ambiguous.f",
+    "Two of the trust anchors given share a subject name, so I cannot tell them apart.",
+    detail="More than one supplied trust anchor has the subject {subject}.",
+    args=("subject",),
+    hint="A distinguished name is not unique. Picking one silently would mean trusting an anchor "
+         "the caller cannot identify, so this refuses instead.",
+)
+
 LAPSED_CERTIFICATE = ErrorCode(
     "e.proof.chain.expired.f",
     "A certificate in the chain is outside its validity window.",

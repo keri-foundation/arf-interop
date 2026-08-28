@@ -15,8 +15,9 @@ does nothing for anybody else's.
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
-from base64 import urlsafe_b64decode
+from base64 import urlsafe_b64decode, urlsafe_b64encode
 from dataclasses import dataclass
 
 from cryptography import x509
@@ -28,7 +29,6 @@ from joserfc.jwk import ECKey
 
 from . import errors
 from .certs import x5t_s256
-from .disclosures import Disclosure
 from .registry import registry
 
 DIGEST_KEY = "_sd"
@@ -57,9 +57,21 @@ class Verdict:
     certificate: x509.Certificate
     """The leaf that signed it, for a caller that needs to read or record what it trusted."""
 
+    holder_bound: bool
+    """Whether a holder proved possession of the key in ``cnf``.
+
+    Always ``False`` today, because key binding is not implemented. It is reported rather than
+    omitted precisely because a ``cnf`` claim reaches the caller through ``claims``: a relying
+    party reading one could otherwise assume a holder proof was checked, and nothing checked it.
+    """
+
 
 def _b64decode(value: str) -> bytes:
     return urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
+
+def _b64(raw: bytes) -> str:
+    return urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
 
 def verify_eaa(*, token: str, anchors, now: datetime.datetime) -> Verdict:
@@ -78,7 +90,8 @@ def verify_eaa(*, token: str, anchors, now: datetime.datetime) -> Verdict:
     payload = _check_signature(issuer_jwt, chain[0])
     _check_times(payload, now=now)
     claims = _resolve(payload, disclosures)
-    return Verdict(claims=claims, issuer=claims.get("iss"), certificate=chain[0])
+    return Verdict(claims=claims, issuer=claims.get("iss"), certificate=chain[0],
+                   holder_bound=False)
 
 
 def _demand_bounded(token: str) -> None:
@@ -130,10 +143,14 @@ def _check_thumbprint(header: dict, leaf: x509.Certificate) -> None:
 def _check_chain(chain, *, anchors, now: datetime.datetime) -> None:
     """Walk the chain to a trusted anchor, checking each link and each validity window.
 
-    Deliberately modest. This checks that each certificate was signed by the next, that the top is
-    one a caller trusts, and that none has lapsed. It does not check revocation, name constraints,
-    key usage, or path length. A caller needing those wants a real path validator
-    (pyhanko-certvalidator is the maintained Python one) behind the same interface.
+    Checks that each certificate was signed by the next, that whoever did the signing was entitled
+    to (``_demand_may_certify``), that the top is one a caller trusts, and that none has lapsed.
+
+    Still not a full path validator: no revocation, no name constraints, no path-length arithmetic,
+    no policy processing. The 2026-08-28 review found that the entitlement check being absent was
+    not a missing nicety but a total issuer-impersonation hole, which is why it is now here and why
+    the remaining gaps are listed rather than summarized. A caller needing them wants
+    pyhanko-certvalidator behind the same interface.
     """
     for cert in chain:
         if not (cert.not_valid_before_utc <= now <= cert.not_valid_after_utc):
@@ -142,14 +159,55 @@ def _check_chain(chain, *, anchors, now: datetime.datetime) -> None:
                 end=cert.not_valid_after_utc, checked=now,
             )
 
-    trusted = {anchor.subject.rfc4514_string(): anchor for anchor in anchors}
+    trusted = {}
+    for anchor in anchors:
+        name = anchor.subject.rfc4514_string()
+        if name in trusted and trusted[name] != anchor:
+            raise errors.AMBIGUOUS_ANCHOR(subject=name)
+        trusted[name] = anchor
+
     for lower, upper in zip(chain, list(chain[1:]) + [None]):
         issuer = upper or trusted.get(lower.issuer.rfc4514_string())
         if issuer is None:
             raise errors.NO_ANCHOR(
                 subject=lower.subject.rfc4514_string(), issuer=lower.issuer.rfc4514_string()
             )
+        _demand_may_certify(issuer, signed=lower)
         _check_issued_by(lower, issuer)
+
+
+def _demand_may_certify(issuer: x509.Certificate, *, signed: x509.Certificate) -> None:
+    """Refuse an issuer that was never entitled to certify anything.
+
+    Checking each link's signature is necessary and nowhere near sufficient. Any end-entity
+    certificate under a trusted anchor -- a relying party's own, say -- can sign a new certificate
+    naming its subject whatever it likes, and every link in the resulting chain verifies because
+    every link really was signed by the one above it. BasicConstraints is what separates "signed
+    this" from "was allowed to sign this", and reading it is the whole defence.
+
+    ``keyUsage`` is checked too where present. It is optional in X.509, so its absence is not a
+    refusal; ``keyCertSign`` being absent when the extension *is* present is.
+    """
+    try:
+        basic = issuer.extensions.get_extension_for_class(x509.BasicConstraints).value
+        is_ca = basic.ca
+    except x509.ExtensionNotFound:
+        # No BasicConstraints means no assertion of CA-ness, and an unasserted CA is not one.
+        is_ca = False
+
+    if not is_ca:
+        raise errors.NOT_A_CA(
+            subject=issuer.subject.rfc4514_string(), signed=signed.subject.rfc4514_string()
+        )
+
+    try:
+        usage = issuer.extensions.get_extension_for_class(x509.KeyUsage).value
+    except x509.ExtensionNotFound:
+        return
+    if not usage.key_cert_sign:
+        raise errors.NOT_A_CA(
+            subject=issuer.subject.rfc4514_string(), signed=signed.subject.rfc4514_string()
+        )
 
 
 def _check_issued_by(cert: x509.Certificate, issuer: x509.Certificate) -> None:
@@ -218,7 +276,11 @@ def _resolve(payload: dict, encoded) -> dict:
         except Exception as failure:
             raise errors.MALFORMED_DISCLOSURE(cause=failure) from failure
 
-        digest = Disclosure(salt=salt, name=name, value=disclosed).digest()
+        # Over the string as received, never over a re-encoding of what it decoded to. Two
+        # issuers can serialize one [salt, name, value] array differently and each hashes what it
+        # actually emitted, so rebuilding the JSON here would assume every issuer writes it the
+        # way we do -- and reject every disclosure from one that does not.
+        digest = _b64(hashlib.sha256(value.encode("ascii")).digest())
         if digest not in wanted:
             raise errors.UNVOUCHED_DISCLOSURE(claim=name)
         claims[name] = disclosed

@@ -32,6 +32,8 @@ RAISED_BY = {
     "PREMATURE": "test_verify.py",
     "BROKEN_CHAIN": "test_verify.py",
     "NO_ANCHOR": "test_verify.py",
+    "NOT_A_CA": "test_verify.py",
+    "AMBIGUOUS_ANCHOR": "test_verify.py",
     "LAPSED_CERTIFICATE": "test_verify.py",
     "THUMBPRINT_MISMATCH": "test_verify.py",
     "UNVOUCHED_DISCLOSURE": "test_verify.py",

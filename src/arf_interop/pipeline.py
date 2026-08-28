@@ -103,6 +103,9 @@ def _attributes(acdc: bytes) -> dict:
     leaves reading it to whoever has a reason to.
     """
     marker = acdc.find(b'{"v":"ACDC')
+    # The guard is load-bearing rather than defensive noise: bytes.find returns -1 when the marker
+    # is absent, and acdc[-1:] is the last byte rather than the whole thing -- so dropping it turns
+    # "no genus pin here" into a one-byte payload that fails much further downstream.
     body = acdc[marker:] if marker >= 0 else acdc
     block = serdering.SerderACDC(raw=body).sad.get("a")
     if not isinstance(block, dict):
