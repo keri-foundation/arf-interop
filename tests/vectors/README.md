@@ -3,7 +3,25 @@
 Artifacts this repo did not produce, kept so its claims about interoperating with other
 implementations rest on something other than its own output.
 
-## `eudi-ehic-sd-jwt-vc.txt`
+## The six `eudi-*-sd-jwt-vc.txt` credentials
+
+One of each SD-JWT VC type we took from the European Commission's EUDI Wallet reference issuer at
+`issuer.eudiw.dev`, through OpenID4VCI pre-authorized-code flows on 2026-08-28: EHIC, PID, IBAN,
+tax number, MSISDN and power of representation. All six are `ES256`, `typ: dc+sd-jwt`, signed under
+`CN=PID Issuer CA - UT 02`, and all six carry a `cnf` holder key on the P-256 curve.
+
+Five of the six carry a Token Status List reference. Tax number does not — worth knowing, because
+a verifier that required one, or read its absence as suspicious, would refuse a credential the
+Commission issues.
+
+Six shapes rather than one on purpose. The recursive-disclosure gap that the EHIC exposed was
+invisible until a second shape existed, and a verifier tested against exactly the fixture it was
+written for has been tested against nothing.
+
+None carries personal data. Every attribute was typed into the issuer's own test form — `Testsson`,
+`Bakobo`, `FC00BAKO0000000000001234`, issuing country `FC`, a signer under `C=UT`.
+
+## `eudi-ehic-sd-jwt-vc.txt` in particular
 
 A European Health Insurance Card attestation, `vct: urn:eudi:ehic:1`, issued 2026-08-28 by the
 European Commission's own EUDI Wallet reference issuer at `issuer.eudiw.dev` through an

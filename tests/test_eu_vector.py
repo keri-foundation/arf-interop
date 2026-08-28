@@ -19,6 +19,8 @@ import datetime
 import json
 import pathlib
 
+import pytest
+
 from cryptography import x509
 
 from arf_interop.verify import verify_eaa
@@ -93,11 +95,11 @@ def test_no_bookkeeping_leaks_into_the_resolved_claims():
 
 
 def test_the_status_claim_survives_untouched(raises_code):
-    """The EU issuer attaches a Token Status List reference, and we neither read nor drop it.
+    """The status reference reaches the caller whether or not we consulted the list.
 
-    Revocation is not checked here (``verify`` says so at the top), so passing the claim through
-    is what lets a caller act on it. Quietly discarding it would hide the one signal the issuer
-    gave us about revocation.
+    Without a resolver nothing is fetched, so passing the claim through is what lets a caller go
+    and look. Discarding it would hide the one signal the issuer gave us about revocation from
+    exactly the party who might act on it.
     """
     verdict = verify_eaa(token=token(), anchors=[anchor()], now=WHEN)
 
@@ -120,3 +122,81 @@ def test_the_vector_is_refused_without_its_anchor(other_issuer, raises_code):
 
     with raises_code(errors.NO_ANCHOR):
         verify_eaa(token=token(), anchors=[other_issuer.anchor], now=WHEN)
+
+
+# --- the wider harvest: six credential types from the same issuer ---
+
+TYPES = {
+    "eudi-ehic-sd-jwt-vc.txt": ("urn:eudi:ehic:1", 8),
+    "eudi-pid-sd-jwt-vc.txt": ("urn:eudi:pid:1", 8),
+    "eudi-iban-sd-jwt-vc.txt": ("urn:eu.europa.ec.eudi:iban:1", 14),
+    "eudi-tax-sd-jwt-vc.txt": ("urn:eu.europa.ec.eudi:tax:1", 11),
+    "eudi-msisdn-sd-jwt-vc.txt": ("urn:eu.europa.ec.eudi:msisdn:1", 10),
+    "eudi-por-sd-jwt-vc.txt": ("urn:eu.europa.ec.eudi:por:1", 4),
+}
+"""One credential of each type the reference issuer offers that we took, with its vct and how many
+claims it discloses. Six shapes rather than one, because the recursive-disclosure gap was invisible
+until a second shape arrived — and because a verifier that handles exactly the fixture it was
+written against has been tested on nothing."""
+
+
+@pytest.mark.parametrize("filename,expected", sorted(TYPES.items()))
+def test_every_harvested_credential_type_verifies(filename, expected):
+    vct, claim_count = expected
+    verdict = verify_eaa(token=(VECTORS / filename).read_text().strip(),
+                         anchors=[anchor()], now=WHEN)
+
+    assert verdict.claims["vct"] == vct
+    disclosed = [k for k in verdict.claims
+                 if k not in ("vct", "iss", "iat", "exp", "cnf", "status")]
+    assert len(disclosed) == claim_count
+
+
+@pytest.mark.parametrize("filename", sorted(TYPES))
+def test_every_harvested_credential_is_signed_by_the_same_issuer(filename):
+    """One CA covers all six, which is what makes a single anchor enough for the whole set."""
+    verdict = verify_eaa(token=(VECTORS / filename).read_text().strip(),
+                         anchors=[anchor()], now=WHEN)
+    assert verdict.certificate.issuer.rfc4514_string().endswith("CN=PID Issuer CA - UT 02")
+
+
+WITHOUT_STATUS = {"eudi-tax-sd-jwt-vc.txt"}
+"""Tax number is the one harvested type carrying no ``status`` claim.
+
+Recorded as an observation rather than smoothed over. It was going to be an assertion that the
+issuer attaches a status list to everything, and it does not -- so a verifier that required one,
+or that treated its absence as suspicious, would refuse a credential the Commission issues."""
+
+
+@pytest.mark.parametrize("filename", sorted(TYPES))
+def test_a_status_list_is_usual_but_not_universal(filename):
+    """Five of six carry one. A verifier must handle both, and does."""
+    verdict = verify_eaa(token=(VECTORS / filename).read_text().strip(),
+                         anchors=[anchor()], now=WHEN)
+
+    if filename in WITHOUT_STATUS:
+        assert "status" not in verdict.claims
+    else:
+        assert "status_list" in verdict.claims["status"]
+
+    # Either way nothing was consulted, because no resolver was supplied.
+    assert verdict.revocation_checked is False
+
+
+@pytest.mark.parametrize("filename", sorted(TYPES))
+def test_every_harvested_credential_is_holder_bound_by_cnf(filename):
+    """All six carry cnf, which is what EUDIW requiring key binding looks like at issuance."""
+    verdict = verify_eaa(token=(VECTORS / filename).read_text().strip(),
+                         anchors=[anchor()], now=WHEN)
+    assert verdict.claims["cnf"]["jwk"]["crv"] == "P-256"
+    assert verdict.holder_bound is False, "issuance form carries no KB-JWT"
+
+
+@pytest.mark.parametrize("filename", sorted(TYPES))
+def test_no_harvested_credential_verifies_against_a_stranger(filename, other_issuer, raises_code):
+    """Trusting any of them is a decision, not a consequence of being well-formed."""
+    from arf_interop import errors
+
+    with raises_code(errors.NO_ANCHOR):
+        verify_eaa(token=(VECTORS / filename).read_text().strip(),
+                   anchors=[other_issuer.anchor], now=WHEN)
