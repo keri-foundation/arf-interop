@@ -99,6 +99,19 @@ authors chose to publish, which makes disagreement with them unambiguous.
 
 **Exit:** each example resolves to the claim set the RFC's own prose says it does.
 
+**Done, and it went differently and better than planned** — `tests/vectors/foreign/` and
+`tests/test_foreign_vectors.py`, 16 rows. The RFC example was taken from `rfc9901.txt` itself rather
+than from the Swift copy, which turns out to carry the same header, payload and disclosures under a
+*different signature*. And the Swift constants held something the survey had missed entirely: a
+genuine EUDI PID from the Commission's **dev** issuer, arriving with its own `x5c`, signed by
+`PID DS - 03` under `PID Issuer CA - UT 02` — the anchor already vendored here for a different
+signer.
+
+That credential found F11: our own fix for the issuer-impersonation finding refused it. Its SAN is a
+`dNSName` and its `iss` is an `https` URL, and we compared them as strings. It also corrected a claim
+this repo had begun repeating — "no EU certificate carries a SAN" was true of the six preprod
+credentials and false of the EU's PKI. Every place that claim appeared has been narrowed.
+
 ## T4 — Digest agility  `~3k3y`
 
 We hardcode `sha-256`. RFC 9901 points `_sd_alg` at an IANA registry, and the EU's Kotlin library

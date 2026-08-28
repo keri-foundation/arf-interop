@@ -176,8 +176,8 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
       id: xj4nfg
       why: >
         Three of this verifier's checks cannot be performed against the credentials the European
-        Commission actually issues -- its certificates carry no subjectAltName, so iss binds to
-        nothing; its issuance-form credentials carry no key-binding JWT; and revocation is a fetch
+        Commission actually issues -- its preprod issuer's certificates carry no subjectAltName, so
+        iss binds to nothing there; its issuance-form credentials carry no key-binding JWT; and revocation is a fetch
         we deliberately do not make. The doctrine that resolves this is refuse / report / ask:
         REFUSE where the specification is unambiguous and no real issuer violates it, REPORT where
         the check cannot be performed against real data, ASK -- a keyword argument -- where
@@ -193,7 +193,9 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         are the same code under a different sorter, which is the standard's distinction spelled
         literally. Rejected making strict the default, because it refuses all six of the
         Commission's credentials: with their own CRL supplied the thing that stops every one of
-        them is ISSUER_UNBINDABLE, since no EU certificate carries a name to bind iss against.
+        them is ISSUER_UNBINDABLE, since none of the preprod signer's certificates carries a name to
+        bind iss against. NARROWED LATER: their dev signer PID DS - 03 does carry one, so the EU's
+        PKI is inconsistent with itself and binding is achievable rather than theoretical.
         That number is the measured price of the doctrine and is a test rather than a claim.
         Tradeoff: two representations of the same fact, which can drift -- held together by an
         invariant test asserting the booleans and the caveat set can never disagree.

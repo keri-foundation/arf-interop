@@ -295,8 +295,10 @@ def test_strict_refuses_every_credential_the_commission_issues(filename, raises_
 
     The Commission's own CRL is supplied here, so the certificates are genuinely checked and the
     refusal is about the credential rather than about a caller who forgot an argument. What stops
-    all six is ``ISSUER_UNBINDABLE``: not one of the certificates carries a subjectAltName, so
-    ``iss`` can be bound to nothing, and strict will not report what it cannot establish.
+    all six is ``ISSUER_UNBINDABLE``: none of the preprod issuer's certificates carries a
+    subjectAltName, so ``iss`` can be bound to nothing, and strict will not report what it cannot
+    establish. Their dev issuer's certificates do carry one — see ``test_foreign_vectors.py`` — so
+    this is a fact about these six credentials rather than about the EU.
 
     Recorded per credential rather than once, so a change making any of them strictly verifiable
     shows up as a failing test rather than as nobody noticing.

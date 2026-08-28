@@ -1,8 +1,9 @@
 """What a verdict could not establish, said out loud rather than left to inference (`this.i` @xj4nfg).
 
 Three of this verifier's checks cannot be performed against the credentials the European Commission
-actually issues. Its certificates carry no subjectAltName, so ``iss`` has nothing to bind against;
-its issuance-form credentials carry no key-binding JWT, so nobody has proved possession; and
+actually issues. The preprod issuer's certificates carry no subjectAltName, so ``iss`` has nothing
+to bind against there; its issuance-form credentials carry no key-binding JWT, so nobody has proved
+possession; and
 revocation is a fetch we deliberately do not make. Refusing on any of those would refuse the real
 thing, so the verifier reports instead — and ``docs/threat-model.md`` rests on the claim that
 nothing is ever *silently* tolerated.
@@ -37,8 +38,9 @@ ISSUER_UNBOUND = ErrorCode(
            "subjectAltName to check that against.",
     args=("claimed",),
     hint="The chain proves some certificate under a trusted anchor signed this, not which one. "
-         "Every certificate the EU reference issuer uses is in this position. Pass "
-         "require_issuer_binding=True to make it ISSUER_UNBINDABLE instead.",
+         "The EU's preprod signer is in this position and its dev signer is not, so this is worth "
+         "checking rather than assuming. Pass require_issuer_binding=True to make it "
+         "ISSUER_UNBINDABLE instead.",
 )
 
 HOLDER_UNBOUND = ErrorCode(

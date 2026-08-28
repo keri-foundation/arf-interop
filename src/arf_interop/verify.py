@@ -17,9 +17,11 @@ being a CA presented as its own leaf; that each issuer was entitled to certify (
 and KeyUsage where present); validity windows; ``pathLenConstraint``; and name constraints for
 DNS, email and URI names.
 
-*On the issuer:* ``iss`` against the names its certificate asserts. A mismatch always refuses; a
-certificate carrying no subjectAltName cannot be checked and reports ``issuer_bound=False``, since
-requiring it would refuse every credential the EU reference issuer emits. A name-constraint form outside that set is **refused**
+*On the issuer:* ``iss`` against the names its certificate asserts — a subjectAltName URI compared
+whole, or a subjectAltName dNSName compared to the host of an ``https`` ``iss``. A mismatch always
+refuses; a certificate carrying no subjectAltName cannot be checked and reports
+``issuer_bound=False``, since requiring it would refuse every credential the EU *preprod* issuer
+emits. Their dev issuer does carry one and does bind. A name-constraint form outside that set is **refused**
 rather than skipped, since skipping means overriding a limit the CA imposed (@kfjykq3v).
 
 *On revocation:* Token Status List for the credential (@litpri) and CRL for the certificates
@@ -44,6 +46,7 @@ import datetime
 import hashlib
 import json
 from base64 import urlsafe_b64decode, urlsafe_b64encode
+from urllib.parse import urlsplit
 from dataclasses import dataclass
 
 from cryptography import x509
@@ -122,8 +125,9 @@ class Verdict:
     """Whether ``iss`` was checked against a name the signing certificate asserts.
 
     ``False`` means the certificate carried no subjectAltName to check against, not that a check
-    failed — a mismatch is always a refusal. Every one of the EU reference issuer's certificates
-    is in this position, so this cannot be required by default without rejecting the real thing.
+    failed — a mismatch is always a refusal. The six credentials harvested from the EU's preprod
+    issuer are all in this position, so this cannot be required by default without rejecting the
+    real thing; a PID from their dev issuer binds cleanly, so it is not a permanent state.
     """
 
 
@@ -216,20 +220,48 @@ def _check_issuer(payload: dict, leaf: x509.Certificate, *,
     member state's PID provider.
 
     A certificate carrying no subjectAltName cannot be checked against, which is not a forgery but
-    an absence. Every EU reference-issuer certificate is in that position, so requiring the binding
-    by default would refuse the credentials this repo exists to read. The caller asks instead.
+    an absence. The EU's preprod signer ``PID DS - 002`` is in that position and its dev signer
+    ``PID DS - 03`` is not, so the binding is achievable in that PKI but not universal — requiring
+    it by default would still refuse the six credentials this repo was built against. The caller
+    asks instead.
     """
     claimed = payload.get("iss")
-    names = [n.value for n in _names_of(leaf)]
+    names = _names_of(leaf)
 
     if not names:
         if required:
             raise errors.ISSUER_UNBINDABLE(claimed=claimed)
         return False, note(caveats.ISSUER_UNBOUND, claimed=claimed)
 
-    if claimed not in names:
-        raise errors.ISSUER_NOT_CERTIFIED(claimed=claimed, names=", ".join(names))
+    if not any(_asserts(name, claimed) for name in names):
+        raise errors.ISSUER_NOT_CERTIFIED(
+            claimed=claimed, names=", ".join(n.value for n in names))
     return True, None
+
+
+def _asserts(name, claimed) -> bool:
+    """Whether one subjectAltName entry vouches for this ``iss``.
+
+    Two forms, because the EU's own PKI uses both and an exact string comparison accepts neither
+    reliably. A ``uniformResourceIdentifier`` is compared to ``iss`` whole. A ``dNSName`` is
+    compared to the *host* of ``iss``, which is what draft-ietf-oauth-sd-jwt-vc §3.5 specifies and
+    what ``eudi-lib-jvm-sdjwt-kt`` documents — a certificate for ``dev.issuer-backend.eudiw.dev``
+    is asserting the identity behind ``https://dev.issuer-backend.eudiw.dev``, and a verifier that
+    demanded the scheme in the certificate would refuse a genuine credential.
+
+    Only ``https`` is honoured for the DNS form. ``iss`` over plain HTTP would put the binding
+    behind a channel anyone can rewrite, and SD-JWT VC requires HTTPS for exactly that reason, so
+    accepting it here would launder a downgrade into a verified issuer identity.
+    """
+    if not isinstance(claimed, str):
+        return False
+    if isinstance(name, x509.UniformResourceIdentifier):
+        return name.value == claimed
+    if isinstance(name, x509.DNSName):
+        parsed = urlsplit(claimed)
+        return parsed.scheme == "https" and bool(parsed.hostname) and (
+            parsed.hostname.lower() == name.value.lower())
+    return False
 
 
 def _check_certificates(chain, *, anchors, resolver, now,

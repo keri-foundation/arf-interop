@@ -93,9 +93,16 @@ uses recursive disclosures, which RFC 9901 permits, and we refused it as though 
 
 **The `iss`-binding trap.** The EU's own Kotlin library documents an `iss`-to-certificate-SAN match
 as its contract. Implementing that as a hard rule would refuse all six of the credentials the
-Commission's reference issuer gave us, because **not one of its certificates carries a
-subjectAltName at all.** The obvious hardening and the observable world disagree, and the world
+Commission's *preprod* reference issuer gave us, because none of `PID DS - 002`'s certificates
+carries a subjectAltName. The obvious hardening and the observable world disagree, and the world
 wins by default with the hardening one argument away.
+
+**And then the same rule, implemented, refused a genuine credential — see F11.** A PID from the
+Commission's *dev* issuer does carry a SAN, as a `dNSName`, and we compared it to an `https://`
+`iss` as a string. So the corrected claim is narrower and more useful than the one this document
+first recorded: the EU's PKI is inconsistent about subjectAltNames across its own signers, binding
+is achievable there rather than theoretical, and a verifier has to handle both forms and both
+absences.
 
 The lesson that generalizes: **a strictness rule is only safe to make hard once it has been run
 against artifacts nobody here produced.** That is what the vector tranche is for, and it is why
@@ -203,6 +210,26 @@ KeyUsage. **Interop cost: none observed.**
 
 ---
 
+### F11 — Our own fix for F1 refused a genuine EU credential
+
+**Found by T3's vectors, three commits after the fix that caused it.** `PID DS - 03`, the
+Commission's dev PID signer, carries a `dNSName` subjectAltName of `dev.issuer-backend.eudiw.dev`,
+and the credential claims `iss: https://dev.issuer-backend.eudiw.dev`. We compared the two as
+strings, so a real EU PID chaining to an anchor we already trust was refused as an impersonation.
+
+**Disposition: fixed.** A subjectAltName URI is compared to `iss` whole; a `dNSName` is compared to
+the *host* of an `https` `iss`, which is what draft-ietf-oauth-sd-jwt-vc §3.5 specifies and what the
+EU's Kotlin library documents. Plain HTTP is not honoured for the DNS form, since an `iss` over a
+channel anyone can rewrite would launder a downgrade into a verified issuer identity.
+
+**Why it is in this register rather than quietly patched.** Half the value of a hard rule is that it
+fails closed; the other half is that it fails closed *only on forgeries*. F1's fix satisfied the
+first and not the second, and 100% branch coverage said nothing, because we had never written the
+branch. It is the second time a real credential has taught this repo that a strictness rule is not
+safe until it has met somebody else's bytes — the recursive-disclosure refusal was the first.
+
+---
+
 ## Disclosure: what we owe other people
 
 **Nothing here is a CVE, and filing one would be wrong.** Every finding above is a defect in this
@@ -223,9 +250,10 @@ believes whatever that returns. The delegation is defensible and the default fai
 anchor, return true — gets F1 exactly, while reading documentation that says otherwise. That is a
 contract-clarity defect worth an upstream issue.
 
-And the Commission's reference issuer emits certificates with no subjectAltName, which makes the
-binding its own library documents unperformable against its own credentials. Worth telling them,
-because it is the kind of thing that gets discovered at conformance time by everyone independently.
+And the Commission's issuers are inconsistent with each other: `PID DS - 002` on preprod carries no
+subjectAltName, so the binding its own library documents is unperformable against those credentials,
+while `PID DS - 03` on dev carries a `dNSName` and binds. Worth telling them, because it is the kind
+of thing that gets discovered at conformance time by everyone independently.
 
 **If we ever do find a real vulnerability in released software,** the route is the vendor's
 security policy and coordinated disclosure, with the identifier coming from the vendor or MITRE at

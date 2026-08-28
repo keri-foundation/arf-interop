@@ -243,9 +243,13 @@ def test_a_mismatch_is_refused_even_without_the_flag(two_leaves, raises_code):
 def test_the_real_eu_credentials_cannot_bind_their_issuer_at_all():
     """**And this is why the obvious fix would have been wrong.**
 
-    Not one of the Commission's six certificates carries a subjectAltName, so ``iss`` cannot be
-    checked against them by any verifier. Requiring a match — which is what the EU's own Kotlin
-    library's contract states — would refuse every credential the EU actually issues.
+    Not one of the six certificates harvested from the Commission's *preprod* issuer carries a
+    subjectAltName, so ``iss`` cannot be checked against them by any verifier. Requiring a match —
+    which is what the EU's own Kotlin library's contract states — would refuse all six.
+
+    Narrowed since first written: their *dev* issuer's ``PID DS - 03`` does carry one, and
+    ``tests/test_foreign_vectors.py`` binds against it. The EU's PKI is inconsistent with itself
+    here, which is a more useful fact than the one this row originally recorded.
 
     So an absent SAN reports ``issuer_bound=False`` and a caller who needs the binding asks for it.
     Recording the fact here because it is a real gap in the reference implementation, not ours.

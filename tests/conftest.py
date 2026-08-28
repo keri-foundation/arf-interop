@@ -639,3 +639,52 @@ def rewrap():
         return "~".join([signed, *parts[1:-1], ""]), ca
 
     return wrap
+
+
+def dns_signed(*, host, claimed, email=None):
+    """A credential whose signer asserts a dNSName (or an email), for the ``iss``-matching rows.
+
+    ``_Issuer`` builds leaves with no subjectAltName at all, and ``two_leaves`` builds them with a
+    URI. Neither covers the DNS form, which is what the EU's dev issuer actually uses and what our
+    first cut at issuer binding got wrong.
+    """
+    import datetime as _dt
+
+    from joserfc.jwk import ECKey
+
+    from arf_interop.certs import x5c_values, x5t_s256
+    from arf_interop.mint import sign_sd_jwt
+
+    ca_key = ec.generate_private_key(ec.SECP256R1())
+    anchor = _certify(subject_key=ca_key, subject_name="DNS Test CA",
+                      issuer_key=ca_key, issuer_name="DNS Test CA", ca=True)
+
+    entries = []
+    if host is not None:
+        entries.append(x509.DNSName(host))
+    if email is not None:
+        entries.append(x509.RFC822Name(email))
+
+    leaf_key = ec.generate_private_key(ec.SECP256R1())
+    leaf = (
+        x509.CertificateBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "DNS Test Signer")]))
+        .issuer_name(anchor.subject).public_key(leaf_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(NOT_BEFORE).not_valid_after(NOT_AFTER)
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(x509.SubjectAlternativeName(entries), False)
+        .sign(ca_key, hashes.SHA256())
+    )
+
+    issued = _dt.datetime(2026, 8, 28, 12, 0, tzinfo=_dt.timezone.utc)
+    token = sign_sd_jwt(
+        disclosures=(),
+        claims={"vct": "urn:example:age", "iss": claimed,
+                "iat": int(issued.timestamp()) - 60,
+                "exp": int(issued.timestamp()) + 3600},
+        key=ECKey.import_key(leaf_key.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption())),
+        header={"x5c": x5c_values([leaf, anchor]), "x5t#S256": x5t_s256(leaf)})
+    return token, anchor
