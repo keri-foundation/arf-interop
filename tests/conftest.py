@@ -469,3 +469,13 @@ def synthetic_list(test_ca):
                 "now": datetime.datetime(2026, 9, 1, tzinfo=datetime.timezone.utc)}
 
     return make
+
+
+@pytest.fixture
+def holder_pair():
+    """A holder key as both a JWK (for cnf and signing) and its raw private key."""
+    private = ec.generate_private_key(ec.SECP256R1())
+    jwk = ECKey.import_key(private.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption()))
+    return jwk, private

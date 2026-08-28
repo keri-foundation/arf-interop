@@ -5,11 +5,10 @@ list is a different problem with a different shape, and one no Python library cu
 the list that matters most — TS 119 612 now carries only QEAA providers, and everything else moved
 to a TS 119 602 List of Trusted Entities (`bakobo/interop` tick 4c56).
 
-**Revocation is not checked.** No CRL, no OCSP, no status list. Said here rather than left to be
-discovered, because a verifier that silently skips revocation is worse than one that has none: the
-first invites reliance the second never asks for. The doctrine this repo mints under is short
-lifetimes rather than status lists, which makes the gap survivable for our own derivatives and
-does nothing for anybody else's.
+**Certificate revocation is not checked** — no CRL, no OCSP. Token Status List *is*, when a caller
+supplies a resolver (`this.i` @litpri); without one the verdict says so rather than staying quiet.
+The remaining gap is named here rather than left to be discovered, because a verifier that silently
+skips a check is worse than one that has none: the first invites reliance the second never asks for.
 """
 
 from __future__ import annotations
@@ -83,12 +82,18 @@ def _b64(raw: bytes) -> str:
 
 
 def verify_eaa(*, token: str, anchors, now: datetime.datetime,
-               status_resolver=None) -> Verdict:
+               status_resolver=None, audience: str | None = None,
+               nonce: str | None = None, require_binding: bool = False) -> Verdict:
     """Check an SD-JWT VC end to end and return what it says.
 
     ``anchors`` are the certificates a caller has decided to trust. ``now`` is passed rather than
     read from the clock so a caller can verify against the moment a transaction happened, and so
     these checks are testable without waiting.
+
+    ``audience`` and ``nonce`` are what this relying party chose for this exchange. Supply them
+    and any key-binding JWT is checked against them; a presentation captured elsewhere, or replayed
+    from yesterday, fails here. ``require_binding`` turns a missing KB-JWT into a refusal, which a
+    caller wants whenever it solicited the presentation itself.
 
     ``status_resolver`` turns a status-list URI into the bytes of that list. Supply one and a
     credential carrying a ``status`` claim gets its revocation checked; omit it and the verdict
@@ -96,7 +101,7 @@ def verify_eaa(*, token: str, anchors, now: datetime.datetime,
     an issuer about a credential tells them it was just presented (@litpri).
     """
     _demand_bounded(token)
-    issuer_jwt, disclosures = _split(token)
+    issuer_jwt, disclosures, binding = _split(token)
     header = _header(issuer_jwt)
     chain = _chain(header)
     _check_thumbprint(header, chain[0])
@@ -104,9 +109,11 @@ def verify_eaa(*, token: str, anchors, now: datetime.datetime,
     payload = _check_signature(issuer_jwt, chain[0])
     _check_times(payload, now=now)
     claims = _resolve(payload, disclosures)
+    bound = _check_binding(token, binding, payload, audience=audience, nonce=nonce,
+                           now=now, required=require_binding)
     checked = _check_revocation(claims, anchors=anchors, now=now, resolver=status_resolver)
     return Verdict(claims=claims, issuer=claims.get("iss"), certificate=chain[0],
-                   revocation_checked=checked, holder_bound=False)
+                   revocation_checked=checked, holder_bound=bound)
 
 
 def _check_revocation(claims: dict, *, anchors, now, resolver) -> bool:
@@ -135,12 +142,67 @@ def _demand_bounded(token: str) -> None:
 
 
 def _split(token: str):
+    """Issuer JWT, disclosures, and the key-binding JWT if there is one.
+
+    A trailing empty part means no key binding; anything else there is a KB-JWT. Both are legal:
+    the EU issues credentials in the first form and expects presentations in the second.
+    """
     parts = token.split(SEPARATOR)
     if len(parts) < 2:
         raise errors.MALFORMED_FRAMING()
-    if parts[-1] != "":
-        raise errors.KEY_BINDING_DEFERRED()
-    return parts[0], parts[1:-1]
+    binding = parts[-1] or None
+    return parts[0], parts[1:-1], binding
+
+
+def _check_binding(token: str, binding, payload: dict, *, audience, nonce, now, required) -> bool:
+    """Check the holder's proof of possession, and report whether one was checked.
+
+    Absent is not the same as failed. An issuance-form credential legitimately carries no KB-JWT,
+    and refusing those would reject exactly what the EU issues — so a caller that needs binding
+    says so, and one that does not gets told what it got.
+    """
+    from .holder import TYP as KB_TYP, sd_hash
+
+    if binding is None:
+        if required:
+            raise errors.KEY_BINDING_ABSENT()
+        return False
+
+    confirmed = (payload.get("cnf") or {}).get("jwk")
+    if not confirmed:
+        raise errors.KEY_BINDING_MISMATCH(
+            cause="the presentation is bound but the credential names no cnf key")
+
+    header = _header(binding)
+    if header.get("typ") != KB_TYP:
+        raise errors.KEY_BINDING_MISMATCH(
+            cause=f"the trailing element declares typ {header.get('typ')!r}, not {KB_TYP!r}")
+
+    from joserfc.jwk import ECKey
+    try:
+        checked = jws.deserialize_compact(binding.encode("ascii"), ECKey.import_key(confirmed),
+                                          registry=registry())
+    except Exception as failure:
+        raise errors.KEY_BINDING_MISMATCH(
+            cause=f"it does not verify under the cnf key: {failure}") from failure
+
+    claims = json.loads(checked.payload)
+
+    presented = token.rsplit(SEPARATOR, 1)[0] + SEPARATOR
+    if claims.get("sd_hash") != sd_hash(presented):
+        raise errors.KEY_BINDING_MISMATCH(
+            cause="sd_hash does not cover this presentation, so its disclosures were changed "
+                  "after the holder signed for them")
+
+    if audience is not None and claims.get("aud") != audience:
+        raise errors.KEY_BINDING_MISMATCH(
+            cause=f"it was bound to audience {claims.get('aud')!r}, not {audience!r}")
+
+    if nonce is not None and claims.get("nonce") != nonce:
+        raise errors.KEY_BINDING_MISMATCH(
+            cause="it quotes a nonce this relying party did not choose")
+
+    return True
 
 
 def _header(issuer_jwt: str) -> dict:

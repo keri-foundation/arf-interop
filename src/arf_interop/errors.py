@@ -268,11 +268,29 @@ REVOKED = ErrorCode(
 
 # --- what is deferred, refused by name rather than skipped ---
 
-KEY_BINDING_DEFERRED = ErrorCode(
-    "e.feature.unsupported.keybinding.f",
-    "That presentation carries a key-binding JWT, which I do not check yet.",
-    hint="Ignoring it would accept a presentation whose holder proof was never checked, which is "
-         "worse than not supporting the flow. A token with no key binding ends in a trailing ~.",
+NOT_BINDABLE = ErrorCode(
+    "e.input.format.attestation.cnf.f",
+    "That credential cannot be bound to this holder.",
+    hint="Either the issuer named no cnf key, or it named a different one. Binding a credential "
+         "the issuer never bound would be the holder asserting it on the issuer's behalf, which "
+         "is the thing cnf exists to prevent.",
+)
+
+KEY_BINDING_MISMATCH = ErrorCode(
+    "e.proof.keybinding.f",
+    "The key-binding proof does not hold.",
+    detail="The key-binding JWT failed: {cause}.",
+    args=("cause",),
+    hint="This covers the holder's signature, the audience, the nonce, and the digest over "
+         "everything the holder signed for — a presentation captured at one relying party and "
+         "forwarded to another fails here and nowhere else.",
+)
+
+KEY_BINDING_ABSENT = ErrorCode(
+    "e.proof.keybinding.absent.f",
+    "Holder binding was required and this presentation carries none.",
+    hint="Without this refusal a captured token could be stripped of its key-binding JWT and "
+         "presented as a bearer credential, which is the downgrade the requirement exists to stop.",
 )
 
 UNKNOWN_DIGEST = ErrorCode(

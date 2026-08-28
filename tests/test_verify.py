@@ -149,14 +149,16 @@ def test_a_token_with_no_separator_is_refused(foreign_issuer, raises_code):
         verify_eaa(token=token.split("~")[0], anchors=[foreign_issuer.anchor], now=SOON)
 
 
-def test_a_presentation_with_a_key_binding_jwt_is_refused_rather_than_ignored(foreign_issuer, raises_code):
-    """Key binding is unimplemented, and the honest response is to refuse rather than skip it.
+def test_a_trailing_element_that_is_not_a_key_binding_jwt_is_refused(foreign_issuer,
+                                                                    raises_code):
+    """Anything in the key-binding slot has to be one.
 
-    Ignoring a trailing KB-JWT would accept a presentation whose holder proof was never checked,
-    which is worse than not supporting the flow at all.
+    Key binding used to be refused wholesale here; it is implemented now (`this.i` @ufxlk2), so
+    what this guards is the slot rather than the feature -- junk after the last disclosure is not
+    quietly treated as absent.
     """
     token = foreign_issuer.mint(disclosures=DISCLOSURES) + "eyJhbGciOiJFUzI1NiJ9.e30.sig"
-    with raises_code(errors.KEY_BINDING_DEFERRED):
+    with raises_code(errors.KEY_BINDING_MISMATCH):
         verify_eaa(token=token, anchors=[foreign_issuer.anchor], now=SOON)
 
 
