@@ -49,12 +49,31 @@ the ARF's own canonical use case, so the demo lands on something a European audi
 recognises. And the attribute set is small enough to drive to 100% branch coverage without the
 fixture becoming the work.
 
-**The known risk, to be settled in M1 rather than assumed.** heti has no aggregate support: it
-issues via `acdcmap` (the `acm` ilk) and its source mentions aggregates nowhere. The pinned keripy
-*does* have it — `acdcagg()` at `keri/acdc/messaging.py:282`, `Ilks.acg`. Whether heti's
-`verify_acdc` tolerates an `acg` it did not issue is untested and unknown. heti also refuses
-edge-bearing ACDCs by name (`verifying.py:127`, its tick `2esz`), which independently rules out
-`sedi-present-age-portrait` — that one carries I2I edges to `sedi-id` and `sedi-age`.
+**The known risk — settled 2026-08-28, and the answer is no.** heti's verifier accepts two message
+ilks and an aggregate is not among them:
+
+```python
+_ACDC_ILKS = (Ilks.acm, Ilks.act)   # src/heti/anchored/produce/verifying.py:39
+...
+if serder.ilk not in _ACDC_ILKS:    # :171
+    raise errors.NOT_AN_ACDC(cause=f"ilk {serder.ilk} is not an ACDC message")
+```
+
+So a `sedi-age` credential — an ACDC v2 aggregate, `Ilks.acg` — is refused as not an ACDC at all.
+The pinned keripy *does* carry aggregates (`acdcagg()` at `keri/acdc/messaging.py:282`), so the
+substrate is there and heti has simply never grown the surface; it issues via `acdcmap`, the `acm`
+ilk, and mentions aggregates nowhere in its source.
+
+heti also refuses edge-bearing ACDCs by name (`verifying.py:127`, its tick `2esz`), which
+independently rules out `sedi-present-age-portrait` — that one carries I2I edges to `sedi-id` and
+`sedi-age`.
+
+**Taking the fallback, and not widening heti unilaterally.** Adding `Ilks.acg` to that tuple is a
+one-line change and would be the wrong one on its own: the `A` section has different semantics from
+`a`, blinded aggregate blocks are judged differently, and heti's whole posture is that it refuses
+rather than half-verifies. Widening the ilk list without working through aggregate semantics would
+buy a green test and a false verdict. Tracked as ticks `5uf2` (the decision) and `7o46` (re-point
+the fixture once it lands).
 
 **Fallback if M1 says no:** heti's own GCD 3.0.0 end-to-end chain (`tests/produce/test_end_to_end.py`,
 the `life` fixture) is a real, verified, witnessed credential. The mint does not care what the
