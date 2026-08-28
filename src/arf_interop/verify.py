@@ -5,12 +5,23 @@ list is a different problem with a different shape, and one no Python library cu
 the list that matters most — TS 119 612 now carries only QEAA providers, and everything else moved
 to a TS 119 602 List of Trusted Entities (`bakobo/interop` tick 4c56).
 
-Two revocation questions, both answered when a caller supplies the fetch and both reported when it
-does not: **Token Status List** for the credential (`this.i` @litpri) and **CRL** for the
-certificates that signed it (@oaqiekz). What is still absent is OCSP, which these certificates do
-not offer, and full path validation — name constraints, path length, policy processing. Named here
-rather than left to be discovered, because a verifier that silently skips a check is worse than one
-that has none: the first invites reliance the second never asks for.
+What is checked, precisely, because a verifier that silently skips one is worse than one that has
+none — the first invites reliance the second never asks for.
+
+*On the chain:* every link's signature; that each issuer was entitled to certify at all
+(BasicConstraints, and KeyUsage where present); validity windows; ``pathLenConstraint``; and name
+constraints for DNS, email and URI names. A name-constraint form outside that set is **refused**
+rather than skipped, since skipping means overriding a limit the CA imposed (@kfjykq3v).
+
+*On revocation:* Token Status List for the credential (@litpri) and CRL for the certificates
+(@oaqiekz), each when a caller supplies the fetch, each reported when they do not.
+
+*Not done:* RFC 5280 policy processing, which is a state machine over policy trees and inhibit
+flags that is easy to get subtly wrong and which no certificate in the EU chain would exercise;
+and OCSP, because every certificate in that PKI carries an AIA with ``caIssuers`` only and no
+responder, so it could be tested against nothing but our own mock. A caller needing either wants a
+real path validator — ``pyhanko-certvalidator`` is the maintained Python one, though note it pulls
+``oscrypto``, unreleased since 2022.
 """
 
 from __future__ import annotations
@@ -293,14 +304,101 @@ def _check_chain(chain, *, anchors, now: datetime.datetime) -> None:
             raise errors.AMBIGUOUS_ANCHOR(subject=name)
         trusted[name] = anchor
 
-    for lower, upper in zip(chain, list(chain[1:]) + [None]):
+    for depth, (lower, upper) in enumerate(zip(chain, list(chain[1:]) + [None])):
         issuer = upper or trusted.get(lower.issuer.rfc4514_string())
         if issuer is None:
             raise errors.NO_ANCHOR(
                 subject=lower.subject.rfc4514_string(), issuer=lower.issuer.rfc4514_string()
             )
         _demand_may_certify(issuer, signed=lower)
+        _demand_within_path_length(issuer, below=depth)
+        _demand_names_permitted(issuer, signed=lower)
         _check_issued_by(lower, issuer)
+
+
+def _demand_within_path_length(issuer: x509.Certificate, *, below: int) -> None:
+    """Refuse a chain deeper than an authority in it permits.
+
+    ``pathLenConstraint`` counts the intermediate CAs that may appear *below* this certificate,
+    not counting the end entity. ``below`` is this issuer's depth in the chain, which is exactly
+    that count: at depth 0 the issuer sits directly above the leaf with nothing between them, and
+    each step up adds one intermediate.
+
+    The EU CA sets this to 0, meaning end entities and no sub-CAs, so it is a live constraint here
+    rather than a theoretical one.
+    """
+    # No ExtensionNotFound guard: _demand_may_certify runs first and refuses any issuer without
+    # BasicConstraints, so by here the extension is present. A second guard would be unreachable
+    # code that reads like a real case.
+    basic = issuer.extensions.get_extension_for_class(x509.BasicConstraints).value
+    if basic.path_length is None:
+        return
+
+    intermediates = below
+    if intermediates > basic.path_length:
+        raise errors.PATH_TOO_LONG(
+            subject=issuer.subject.rfc4514_string(),
+            allowed=basic.path_length, found=intermediates)
+
+
+# The name forms this evaluates. Anything else a CA constrains is refused rather than skipped,
+# because skipping means overriding a limit the CA imposed (@kfjykq3v).
+_SUPPORTED_CONSTRAINTS = (x509.DNSName, x509.RFC822Name, x509.UniformResourceIdentifier)
+
+
+def _demand_names_permitted(issuer: x509.Certificate, *, signed: x509.Certificate) -> None:
+    """Apply the issuer's name constraints to what it signed."""
+    try:
+        constraints = issuer.extensions.get_extension_for_class(x509.NameConstraints).value
+    except x509.ExtensionNotFound:
+        return
+
+    for subtree in list(constraints.permitted_subtrees or ()) + \
+                   list(constraints.excluded_subtrees or ()):
+        if not isinstance(subtree, _SUPPORTED_CONSTRAINTS):
+            raise errors.UNSUPPORTED_NAME_CONSTRAINT(
+                subject=issuer.subject.rfc4514_string(), form=type(subtree).__name__)
+
+    for name in _names_of(signed):
+        for excluded in constraints.excluded_subtrees or ():
+            if _within(name, excluded):
+                raise errors.NAME_NOT_PERMITTED(
+                    name=name.value, subject=issuer.subject.rfc4514_string())
+
+        permitted = [s for s in (constraints.permitted_subtrees or ())
+                     if isinstance(s, type(name))]
+        if permitted and not any(_within(name, s) for s in permitted):
+            raise errors.NAME_NOT_PERMITTED(
+                name=name.value, subject=issuer.subject.rfc4514_string())
+
+
+def _names_of(cert: x509.Certificate):
+    try:
+        san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    except x509.ExtensionNotFound:
+        return []
+    return [n for n in san if isinstance(n, _SUPPORTED_CONSTRAINTS)]
+
+
+def _within(name, subtree) -> bool:
+    """Whether a name falls inside a constraint subtree.
+
+    On label boundaries for DNS, per RFC 5280: ``example.test`` covers ``a.example.test`` and
+    itself, and does not cover ``evil-example.test``. Substring matching here is the classic way
+    a name constraint is defeated.
+    """
+    if not isinstance(name, type(subtree)):
+        return False
+    value, limit = name.value.lower(), subtree.value.lower()
+    if isinstance(name, x509.DNSName):
+        return value == limit or value.endswith("." + limit)
+    if isinstance(name, x509.RFC822Name):
+        if "@" in limit:
+            return value == limit
+        host = value.rpartition("@")[2]
+        return host == limit or host.endswith("." + limit)
+    host = value.partition("://")[2].partition("/")[0].rpartition("@")[2].partition(":")[0]
+    return host == limit or host.endswith("." + limit)
 
 
 def _demand_may_certify(issuer: x509.Certificate, *, signed: x509.Certificate) -> None:

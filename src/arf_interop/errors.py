@@ -266,6 +266,35 @@ REVOKED = ErrorCode(
     args=("index", "status"),
 )
 
+# --- what a CA permits beneath it ---
+
+PATH_TOO_LONG = ErrorCode(
+    "e.proof.chain.pathlen.f",
+    "The chain is deeper than a certificate authority in it allows.",
+    detail="{subject} sets pathLenConstraint {allowed}, and {found} intermediate CAs follow it.",
+    args=("subject", "allowed", "found"),
+    hint="pathLenConstraint is the CA stating how much further it is willing to be trusted. "
+         "Ignoring it silently overrides a limit that authority chose to impose on itself.",
+)
+
+NAME_NOT_PERMITTED = ErrorCode(
+    "e.proof.chain.name.f",
+    "A certificate names something the authority above it was constrained against.",
+    detail="{name} is outside what {subject} permits.",
+    args=("name", "subject"),
+    hint="A CA constrained to a namespace should not be able to vouch outside it, which is most "
+         "of the point of constraining one.",
+)
+
+UNSUPPORTED_NAME_CONSTRAINT = ErrorCode(
+    "e.feature.unsupported.nameconstraint.f",
+    "A certificate authority imposed a kind of name constraint I do not check.",
+    detail="{subject} constrains {form} names, which this does not evaluate.",
+    args=("subject", "form"),
+    hint="Skipping it would mean overriding a limit the CA imposed. Refusing means a chain that "
+         "cannot be fully judged is declined rather than half-checked.",
+)
+
 # --- certificate revocation ---
 
 MALFORMED_CRL = ErrorCode(

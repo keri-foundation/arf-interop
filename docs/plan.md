@@ -268,6 +268,10 @@ accepting one whose holder proof was never checked is worse than not supporting 
 **Trust-anchor sourcing.** Anchors are injected. TS 119 612 now carries only QEAA providers, and
 the TS 119 602 LoTE that carries everything else has no Python implementation (tick `4c56`).
 
-**Path validation beyond the basics.** Issuer signatures, validity windows and anchor membership
-are checked; name constraints, key usage and path length are not. `pyhanko-certvalidator` is the
-maintained Python option behind the same interface when that matters.
+**RFC 5280 policy processing**, and **OCSP**. Everything else in path validation is now done —
+signatures, entitlement, validity, `pathLenConstraint`, and name constraints for DNS, email and
+URI, with unimplemented constraint forms refused rather than skipped. Policy processing is declined
+because it is a state machine that is easy to get subtly wrong and nothing in the EU chain would
+exercise it; OCSP because no certificate in that PKI offers a responder, so it could only ever be
+tested against our own mock. `pyhanko-certvalidator` is the escape hatch, with the caveat that it
+pulls `oscrypto`, unreleased since 2022. See `this.i` @kfjykq3v.
