@@ -194,7 +194,7 @@ def test_a_disclosure_stolen_from_another_credential_is_refused(foreign_issuer, 
     """
     from arf_interop.disclosures import Disclosure
 
-    theirs = Disclosure(salt="0ABtheirs", name="age_over_21", value=True)
+    theirs = Disclosure(salt="0ABtheirsXXXXXXXXXXXXXXX", name="age_over_21", value=True)
     victim = foreign_issuer.mint(disclosures=())
     spliced = victim[:victim.rindex("~")] + "~" + theirs.encoded() + "~"
 

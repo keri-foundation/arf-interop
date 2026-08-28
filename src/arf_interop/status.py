@@ -31,6 +31,23 @@ TYP = "statuslist+jwt"
 WIDTHS = (1, 2, 4, 8)
 """The entry widths the specification defines. Anything else makes the packing meaningless."""
 
+MAX_PACKED_BYTES = 16 * 1024 * 1024
+"""How large a decompressed status list may be. The door, again, one layer in.
+
+``lst`` is a zlib stream, and zlib does not care how much it expands: 200 KB of compressed zeros
+becomes 200 MB, and ``zlib.decompress`` with no bound will allocate all of it before anything gets
+a chance to object. Every other boundary in this repo is bounded before it is trusted, and this one
+was not.
+
+The chain walk runs first, so a hostile list needs a certificate under an anchor the caller trusts —
+which sounds like a limit until you remember there are thousands of end-entity certificates under
+one member-state anchor. An issuer you trust to say "revoked" is not thereby an issuer you trust to
+allocate memory in your process.
+
+Sixteen mebibytes is sixteen times the largest list the specification's own test vectors use — 2^20
+entries at 8 bits a piece is exactly 1 MiB — so it is nowhere near anything legitimate.
+"""
+
 
 class Status(IntEnum):
     """The statuses the specification names.
@@ -107,11 +124,36 @@ def read_status_list(*, token: bytes, anchors, now) -> StatusList:
         raise errors.MALFORMED_STATUS_LIST(
             cause=f"an entry width of {bits} is not one of {WIDTHS}")
 
+    packed = _inflate(body["lst"])
+
+    return StatusList(uri=payload.get("sub", ""), bits=bits,
+                      size=len(packed) * (8 // bits), _packed=packed)
+
+
+def _inflate(lst: str) -> bytes:
+    """Decompress ``lst``, refusing anything that expands past ``MAX_PACKED_BYTES``.
+
+    Incremental rather than one shot, because ``zlib.decompress(data, max_length=...)`` truncates
+    silently and returning a short list would answer questions about indices past the cut with
+    ``STATUS_INDEX_OUT_OF_RANGE`` — a refusal, but for the wrong reason and pointing at the wrong
+    party. One extra byte past the bound is asked for so the difference between "exactly the bound"
+    and "more than the bound" is observable.
+    """
+    from .verify import _b64decode
+
     try:
-        packed = zlib.decompress(_b64decode(body["lst"]))
+        raw = _b64decode(lst)
+    except Exception as failure:
+        raise errors.MALFORMED_STATUS_LIST(
+            cause=f"the lst member is not base64url: {failure}") from failure
+
+    engine = zlib.decompressobj()
+    try:
+        packed = engine.decompress(raw, MAX_PACKED_BYTES + 1)
     except Exception as failure:
         raise errors.MALFORMED_STATUS_LIST(
             cause=f"the lst member does not decompress: {failure}") from failure
 
-    return StatusList(uri=payload.get("sub", ""), bits=bits,
-                      size=len(packed) * (8 // bits), _packed=packed)
+    if len(packed) > MAX_PACKED_BYTES:
+        raise errors.OVERSIZE_STATUS_LIST(bound=MAX_PACKED_BYTES, compressed=len(raw))
+    return packed

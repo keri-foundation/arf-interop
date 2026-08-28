@@ -242,3 +242,43 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         was never read at all, so a holder could bank a proof dated in the future; the only thing in
         the way was having to guess the nonce, which is the attack a nonce exists to make hard
         rather than the only defence a verifier should have.
+    Decoys are a floor on the digest count, and salts are checked because they are not ours = decision:
+      id: 2eqxwr
+      why: >
+        _sd carried exactly as many entries as there were disclosures, so its length was the number
+        of selectively disclosable claims -- readable without disclosing any of them. RFC 9901 10.4
+        names the case that makes this bite: a claim present only when a condition holds, where its
+        absence IS the disclosure. Chose a FLOOR (minimum_digests) over random padding, following
+        eudi-lib-jvm-sdjwt-kt's DecoyTest: random padding makes the count noisy, a floor makes
+        credentials of different shapes produce IDENTICAL counts, so there is nothing to learn from
+        counting rather than merely something harder. Off by default, because decoys cost bytes in
+        every token forever and this is a control an issuer chooses against a known side channel.
+        A floor below the disclosure count is refused rather than silently exceeded: a caller who
+        set one to hide a count and got one that leaks it has no way to notice. Decoys are hashed
+        over 256 bits from secrets rather than being raw random bytes, per 4.2.5, which also means a
+        decoy cannot accidentally be a valid digest for anything. SALTS ARE THE OTHER HALF AND THEY
+        ARE NOT OURS: they are the u nonces of the ACDC blocks we derive from, so the mint puts
+        somebody else's randomness on the wire and never looked at it. Now refuses a reused salt
+        (linkable across presentations, and identical disclosures if name and value match too) and
+        one below 22 base64url characters, which is RFC 9901 9.3's 128-bit recommendation. Stated in
+        the code as a LENGTH FLOOR AND NOT AN ENTROPY CHECK -- twenty-two 'a's pass -- because
+        nothing here can measure randomness and reading MIN_SALT_CHARS as a guarantee would be
+        worse than having no check. Tradeoff: eight test fixtures had 4-to-10-character salts and
+        had to be lengthened, which is itself the finding.
+    A signed status list is still attacker-controlled bytes = decision:
+      id: v3n8pk
+      why: >
+        read_status_list called zlib.decompress with no bound. zlib does not care how far it
+        expands: 200 KB of compressed zeros becomes 200 MB, allocated before anything can object.
+        The chain walk runs first, so a hostile list needs a certificate under an anchor the caller
+        trusts -- which sounds like a limit until you remember there are thousands of end-entity
+        certificates under one member-state anchor, the same observation that made issuer
+        impersonation worth fixing. An issuer you trust to say "revoked" is not thereby an issuer
+        you trust to allocate memory in your process. Bounded at 16 MiB, sixteen times the largest
+        list the specification's own test vectors use (2^20 entries at 8 bits is exactly 1 MiB).
+        Decompressed incrementally rather than with zlib.decompress(data, max_length=...), which
+        truncates SILENTLY -- a short list would answer questions about indices past the cut with
+        STATUS_INDEX_OUT_OF_RANGE, a refusal for the wrong reason pointing at the wrong party.
+        Found while vendoring draft-ietf-oauth-status-list-13's published vectors, which is the
+        second time this round that reading somebody else's bytes has surfaced something no amount
+        of branch coverage would.

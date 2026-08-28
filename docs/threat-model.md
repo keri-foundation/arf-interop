@@ -230,6 +230,45 @@ safe until it has met somebody else's bytes — the recursive-disclosure refusal
 
 ---
 
+### F12 — A signed status list could expand to whatever the sender liked
+
+**Found while vendoring T7's vectors.** `read_status_list` called `zlib.decompress` with no bound.
+200 KB of compressed zeros is 200 MB, allocated before anything can object.
+
+The chain walk runs first, so a hostile list needs a certificate under an anchor the caller trusts.
+That sounds like a limit until you remember there are thousands of end-entity certificates under one
+member-state anchor — the same observation that made F1 worth fixing. An issuer you trust to say
+"revoked" is not thereby an issuer you trust to allocate memory in your process.
+
+**Disposition: refuse** — `OVERSIZE_STATUS_LIST`, at 16 MiB, sixteen times the largest list the
+specification's own test vectors use. Decompressed incrementally rather than with
+`zlib.decompress(data, max_length=…)`, which truncates silently: a short list would answer questions
+about indices past the cut with `STATUS_INDEX_OUT_OF_RANGE`, a refusal for the wrong reason pointing
+at the wrong party. **Interop cost: none plausible.**
+
+---
+
+## Two privacy leaks, which are not in the register above because they are not attacks
+
+Neither of these lets anyone forge anything. What they let a verifier do is learn something the
+holder did not disclose, which is a different kind of harm and belongs in a different list.
+
+**The digest count was the shape of the credential.** `_sd` carried exactly as many entries as there
+were disclosures, so its length was the number of selectively disclosable claims, readable without
+disclosing any of them. RFC 9901 §10.4 names the case: a claim present only when a condition holds,
+where its absence *is* the disclosure. Fixed with `minimum_digests`, a floor rather than a
+sprinkling — random padding makes the count noisy, a floor makes different shapes produce identical
+counts. Off by default, because decoys cost bytes in every token forever.
+
+**The salts were never looked at, and they are not ours.** They are the `u` nonces of the ACDC
+blocks a credential derives from, so the mint puts somebody else's randomness on the wire. A reused
+salt makes two presentations linkable; a short one makes a boolean claim brute-forceable by anyone
+who can hash two candidates. Both now refused at mint. The length floor is a length floor and not an
+entropy test, and the code says so — eight of our own test fixtures had 4-to-10-character salts,
+which is the finding as much as anything else.
+
+---
+
 ## Disclosure: what we owe other people
 
 **Nothing here is a CVE, and filing one would be wrong.** Every finding above is a defect in this

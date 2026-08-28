@@ -166,6 +166,10 @@ copying as much as the feature is.
 one; a distribution test in that shape; and a verifier-side assertion that decoys change nothing
 about what resolves.
 
+**Done** — `mint.minimum_digests`, `tests/test_privacy.py`, `this.i` @2eqxwr. A floor rather than
+random padding, which is the design `DecoyTest.kt` uses and is strictly better: noise makes counting
+harder, a floor makes it useless.
+
 ## T7 — Status lists at widths we have never seen  `~5wl7`
 
 Our `bits=2/4/8` handling is tested against lists our own packer produced, which is the
@@ -174,6 +178,12 @@ List draft publishes examples, and the EU issuer serves real lists.
 
 **Exit:** third-party bytes at each of the four widths, with at least one nonzero entry per width so
 the shift arithmetic is exercised rather than confirmed against zeros.
+
+**Done, and it found F12** — `tests/vectors/foreign/token-status-list-vectors.json` and
+`tests/test_status_vectors.py`. The plan assumed we would have to build these; the Token Status List
+draft publishes six, four at 2^20 entries across all four widths plus two small worked examples
+whose byte layout it draws out bit by bit. All six read back exactly. Reading them surfaced the
+unbounded `zlib.decompress`.
 
 ## T8 — Property-based testing  `~3b2d`
 
@@ -194,6 +204,11 @@ rather than a story about a seed.
 The verifier refuses duplicate disclosures. The mint will happily produce two disclosures sharing a
 salt if a caller manages it, which breaks unlinkability across presentations — the property the
 salts exist for. Cheap, and it belongs with T6 as the other half of the privacy story.
+
+**Done, with a second rule alongside it** — `mint._demand_usable_salts`, `this.i` @2eqxwr. Duplicate
+salts refused, and a 22-character floor for RFC 9901 §9.3's 128-bit recommendation. Recorded plainly
+in the code as a length check and not an entropy check. Eight of this repo's own fixtures carried
+4-to-10-character salts and had to be lengthened.
 
 ---
 

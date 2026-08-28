@@ -18,9 +18,9 @@ from arf_interop.disclosures import Disclosure
 from arf_interop.mint import assemble, sign_sd_jwt
 
 DISCLOSURES = (
-    Disclosure(salt="0ABnonce01", name="age_over_21", value=True),
-    Disclosure(salt="0ABnonce02", name="age_over_65", value=False),
-    Disclosure(salt="0ABnonce03", name="as_of", value="2026-07-14"),
+    Disclosure(salt="0ABnonce01XXXXXXXXXXXXXX", name="age_over_21", value=True),
+    Disclosure(salt="0ABnonce02XXXXXXXXXXXXXX", name="age_over_65", value=False),
+    Disclosure(salt="0ABnonce03XXXXXXXXXXXXXX", name="as_of", value="2026-07-14"),
 )
 
 

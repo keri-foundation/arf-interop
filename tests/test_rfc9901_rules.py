@@ -50,8 +50,8 @@ def test_a_disclosed_claim_may_not_overwrite_a_clear_one(raises_code):
 
 def test_two_disclosures_naming_the_same_claim_collide(raises_code):
     """The rule is about the level, not about the clear claims specifically."""
-    first, first_digest = disclosure("0ABa", "age_over_21", True)
-    second, second_digest = disclosure("0ABb", "age_over_21", False)
+    first, first_digest = disclosure("0ABaaaaaaaaaaaaaaaaaaaaa", "age_over_21", True)
+    second, second_digest = disclosure("0ABbbbbbbbbbbbbbbbbbbbbb", "age_over_21", False)
 
     with raises_code(errors.CLAIM_COLLISION):
         _resolve(payload(_sd=[first_digest, second_digest]), [first, second])
@@ -119,8 +119,8 @@ def test_the_same_disclosure_sent_twice_is_refused(raises_code):
 
 def test_a_digest_with_no_disclosure_is_still_simply_ignored():
     """**"If no such Disclosure can be found, the digest MUST be ignored."** — the withheld case."""
-    shown, shown_digest = disclosure("0ABa", "age_over_21", True)
-    _, hidden_digest = disclosure("0ABb", "date_of_birth", "1980-01-01")
+    shown, shown_digest = disclosure("0ABaaaaaaaaaaaaaaaaaaaaa", "age_over_21", True)
+    _, hidden_digest = disclosure("0ABbbbbbbbbbbbbbbbbbbbbb", "date_of_birth", "1980-01-01")
 
     resolved = _resolve(payload(_sd=[shown_digest, hidden_digest]), [shown])
     assert resolved == {"age_over_21": True}
@@ -128,7 +128,7 @@ def test_a_digest_with_no_disclosure_is_still_simply_ignored():
 
 def test_an_unreferenced_disclosure_is_still_rejected(raises_code):
     """**"If any Disclosure was not referenced by digest value ... the SD-JWT MUST be rejected."**"""
-    _, real_digest = disclosure("0ABa", "age_over_21", True)
+    _, real_digest = disclosure("0ABaaaaaaaaaaaaaaaaaaaaa", "age_over_21", True)
     invented, _ = disclosure("0ABz", "age_over_65", True)
 
     with raises_code(errors.UNVOUCHED_DISCLOSURE):

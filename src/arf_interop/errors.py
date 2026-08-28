@@ -544,3 +544,58 @@ NEGATIVE_LEEWAY = ErrorCode(
          "negative value refuses credentials that are inside their own window, which is a "
          "surprising thing to do by arithmetic rather than by decision.",
 )
+
+
+# --- decoy digests (`this.i` @4pjp's decision node) ---
+
+BAD_MINIMUM_DIGESTS = ErrorCode(
+    "e.input.format.decoys.f",
+    "A minimum digest count has to be a whole number of digests, and not negative.",
+    detail="minimum_digests was {value!r}.",
+    args=("value",),
+    hint="It is a floor on how many entries _sd carries, so a credential's shape cannot be read "
+         "off its digest count.",
+)
+
+MINIMUM_DIGESTS_TOO_LOW = ErrorCode(
+    "e.input.format.decoys.short.f",
+    "That floor is below the number of digests this credential already has.",
+    detail="minimum_digests is {wanted} and there are {present} disclosures to carry.",
+    args=("wanted", "present"),
+    hint="Refused rather than emitting the larger count anyway: a caller who set a floor to hide "
+         "how many claims a credential has would get one that leaks it, with nothing to notice.",
+)
+
+
+# --- salts, which we inherit from an ACDC rather than generate ---
+
+REUSED_SALT = ErrorCode(
+    "e.input.format.salt.reused.f",
+    "Two disclosures share a salt, which makes them linkable.",
+    detail="The salt on {claim} is the same one {other} carries.",
+    args=("claim", "other"),
+    hint="RFC 9901 §9.3 requires a fresh salt per claim. A shared one lets a verifier who sees two "
+         "presentations tell they came from one credential -- and if the name and value match too, "
+         "the disclosures are identical and every verifier refuses the token.",
+)
+
+WEAK_SALT = ErrorCode(
+    "e.input.format.salt.short.f",
+    "That salt is too short to hide what it is salting.",
+    detail="The salt on {claim} is {length} characters and the floor is {minimum}.",
+    args=("claim", "length", "minimum"),
+    hint="The salt is what stops a verifier enumerating a small value space against the digest. "
+         "For a boolean claim, a guessable salt means no privacy at all. RFC 9901 §9.3 recommends "
+         "at least 128 bits, which is 22 base64url characters.",
+)
+
+
+OVERSIZE_STATUS_LIST = ErrorCode(
+    "e.input.size.statuslist.f",
+    "That status list expands to more than I will hold in memory.",
+    detail="{compressed} compressed bytes decompress past the {bound}-byte bound.",
+    args=("compressed", "bound"),
+    hint="zlib does not care how far it expands -- 200 KB of compressed zeros becomes 200 MB. "
+         "The chain walk runs first, so this needs a certificate under a trusted anchor, and in a "
+         "national PKI there are thousands of those.",
+)

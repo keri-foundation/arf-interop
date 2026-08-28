@@ -140,8 +140,8 @@ def test_a_presentation_re_cut_with_fewer_disclosures_is_refused(foreign_issuer,
 
     jwk, _ = holder_pair
     issued = bound_token(foreign_issuer, jwk, disclosures=(
-        Disclosure(salt="0ABa", name="age_over_21", value=True),
-        Disclosure(salt="0ABb", name="as_of", value="2026-07-14")))
+        Disclosure(salt="0ABaaaaaaaaaaaaaaaaaaaaa", name="age_over_21", value=True),
+        Disclosure(salt="0ABbbbbbbbbbbbbbbbbbbbbb", name="as_of", value="2026-07-14")))
     shown = present(token=issued, holder_key=jwk, audience="https://rp.test",
                     nonce="n", issued_at=SOON)
 

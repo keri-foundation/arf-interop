@@ -71,6 +71,11 @@ RAISED_BY = {
     "REVOCATION_UNVERIFIABLE": "test_caveats.py",
     "CERTIFICATE_STANDING_UNVERIFIABLE": "test_caveats.py",
     "NEGATIVE_LEEWAY": "test_clock_skew.py",
+    "BAD_MINIMUM_DIGESTS": "test_privacy.py",
+    "MINIMUM_DIGESTS_TOO_LOW": "test_privacy.py",
+    "REUSED_SALT": "test_privacy.py",
+    "WEAK_SALT": "test_privacy.py",
+    "OVERSIZE_STATUS_LIST": "test_status_vectors.py",
 }
 """Where each code is provoked by a real operation, rather than constructed in a registry test."""
 

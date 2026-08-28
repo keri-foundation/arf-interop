@@ -92,14 +92,14 @@ def test_a_block_whose_claim_has_no_mapping_is_refused_rather_than_guessed(raise
     Passing it through under some derived name would put a claim on the wire that nobody chose the
     spelling of, and a verifier would receive it as though it were designed. Fail closed.
     """
-    unknown = [AGGREGATE[0], {"d": "EXxxxx", "u": "0ABnonce", "shoeSize": 44}]
+    unknown = [AGGREGATE[0], {"d": "EXxxxx", "u": "0ABnonceXXXXXXXXXXXXXXXX", "shoeSize": 44}]
     with raises_code(errors.UNNAMED_CLAIM):
         disclosures_from_aggregate(unknown)
 
 
 def test_a_block_carrying_two_claims_is_refused(raises_code):
     """One block, one claim. Two would make the mapping ambiguous and the digest meaningless."""
-    doubled = [AGGREGATE[0], {"d": "EXxxxx", "u": "0ABnonce", "ageOver13": True, "ageOver21": True}]
+    doubled = [AGGREGATE[0], {"d": "EXxxxx", "u": "0ABnonceXXXXXXXXXXXXXXXX", "ageOver13": True, "ageOver21": True}]
     with raises_code(errors.BLOCK_CLAIM_COUNT):
         disclosures_from_aggregate(doubled)
 
@@ -120,9 +120,9 @@ def test_the_disclosure_salt_is_the_blocks_own_nonce():
 
 def test_a_disclosure_serializes_as_a_three_element_json_array():
     """RFC 9901's wire shape: ``[salt, name, value]``, base64url of the UTF-8 JSON."""
-    item = Disclosure(salt="0ABnonce", name="age_over_21", value=True)
+    item = Disclosure(salt="0ABnonceXXXXXXXXXXXXXXXX", name="age_over_21", value=True)
     decoded = json.loads(item.decoded())
-    assert decoded == ["0ABnonce", "age_over_21", True]
+    assert decoded == ["0ABnonceXXXXXXXXXXXXXXXX", "age_over_21", True]
 
 
 def test_the_digest_is_over_the_encoded_form_not_the_decoded_one():
@@ -134,7 +134,7 @@ def test_the_digest_is_over_the_encoded_form_not_the_decoded_one():
     import hashlib
     from base64 import urlsafe_b64encode
 
-    item = Disclosure(salt="0ABnonce", name="age_over_21", value=True)
+    item = Disclosure(salt="0ABnonceXXXXXXXXXXXXXXXX", name="age_over_21", value=True)
     expected = urlsafe_b64encode(
         hashlib.sha256(item.encoded().encode("ascii")).digest()
     ).rstrip(b"=").decode("ascii")

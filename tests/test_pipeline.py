@@ -102,7 +102,7 @@ async def test_salts_are_generated_and_differ_between_claims(issued_credential, 
     """
     from arf_interop.pipeline import disclosures_from_attributes
 
-    block = {"d": "EAbc", "u": "0ABnonce", "i": "EHolder", "dt": "2026-08-28T00:00:00+00:00",
+    block = {"d": "EAbc", "u": "0ABnonceXXXXXXXXXXXXXXXX", "i": "EHolder", "dt": "2026-08-28T00:00:00+00:00",
              "name": "Zork", "rank": "captain"}
     found = disclosures_from_attributes(block)
 

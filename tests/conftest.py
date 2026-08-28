@@ -732,3 +732,52 @@ def dns_signed(*, host, claimed, email=None):
             serialization.NoEncryption())),
         header={"x5c": x5c_values([leaf, anchor]), "x5t#S256": x5t_s256(leaf)})
     return token, anchor
+
+
+@pytest.fixture
+def foreign_status_list(test_ca):
+    """Wrap a published ``lst`` in a signed status-list token, bytes untouched.
+
+    The Token Status List draft publishes ``lst`` values and the statuses they encode, and nothing
+    else — no key, no certificate, no signed token. ``read_status_list`` verifies a chain before it
+    believes a list, and rightly, so the draft's bytes need a signature around them to be reachable
+    at all. Same trade as ``rewrap``: the signature becomes ours and proves nothing; the packing,
+    the compression and every status in it stay theirs.
+    """
+    import json
+
+    from joserfc import jws
+    from joserfc.jwk import ECKey
+
+    from arf_interop.certs import x5c_values
+    from arf_interop.registry import registry
+
+    def wrap(*, bits, lst, sub="https://example.test/statuslists/1", under=None):
+        """``under`` names an ``_Issuer`` whose CA should sign the list instead of the test CA.
+
+        A status list is verified against the *credential's* anchors, so an end-to-end row needs
+        the two to chain to the same place. Defaulting to the shared test CA keeps the
+        list-only rows short.
+        """
+        if under is None:
+            ca_cert, ca_key, ca_name = test_ca[0], test_ca[1], "arf-interop test CA"
+        else:
+            ca_cert, ca_key = under.anchor, under.ca_key
+            ca_name = ca_cert.subject.rfc4514_string().rpartition("CN=")[2]
+
+        leaf_key = ec.generate_private_key(ec.SECP256R1())
+        leaf = _certify(subject_key=leaf_key, subject_name="Draft Vector Signer",
+                        issuer_key=ca_key, issuer_name=ca_name, ca=False)
+        key = ECKey.import_key(leaf_key.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption()))
+
+        payload = {"sub": sub, "iat": 1787898496,
+                   "status_list": {"bits": bits, "lst": lst}}
+        token = jws.serialize_compact(
+            {"alg": "ES256", "typ": "statuslist+jwt", "x5c": x5c_values([leaf, ca_cert])},
+            json.dumps(payload, separators=(",", ":")).encode(), key, registry=registry())
+        return {"token": token.encode(), "anchors": [ca_cert],
+                "now": datetime.datetime(2026, 9, 1, tzinfo=datetime.timezone.utc)}
+
+    return wrap

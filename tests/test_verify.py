@@ -25,8 +25,8 @@ SOON = ISSUED + datetime.timedelta(minutes=1)
 LATER = ISSUED + datetime.timedelta(hours=2)
 
 DISCLOSURES = (
-    Disclosure(salt="0ABnonce01", name="age_over_21", value=True),
-    Disclosure(salt="0ABnonce02", name="as_of", value="2026-07-14"),
+    Disclosure(salt="0ABnonce01XXXXXXXXXXXXXX", name="age_over_21", value=True),
+    Disclosure(salt="0ABnonce02XXXXXXXXXXXXXX", name="as_of", value="2026-07-14"),
 )
 
 
@@ -98,7 +98,7 @@ def test_a_disclosure_that_matches_no_digest_is_refused(foreign_issuer, raises_c
     A verifier that resolved disclosures without checking them would accept invented claims.
     """
     token = foreign_issuer.mint(disclosures=DISCLOSURES)
-    forged = Disclosure(salt="0ABforged", name="age_over_65", value=True)
+    forged = Disclosure(salt="0ABforgedXXXXXXXXXXXXXXX", name="age_over_65", value=True)
     tampered = token[: token.rindex("~")] + "~" + forged.encoded() + "~"
 
     with raises_code(errors.UNVOUCHED_DISCLOSURE):
