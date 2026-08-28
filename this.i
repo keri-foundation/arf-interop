@@ -123,3 +123,24 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         needs binding, since only the caller knows whether this presentation was solicited.
         Tradeoff: audience and nonce are the caller's to supply and to have chosen unpredictably,
         and a caller that passes neither gets replay protection no better than the expiry.
+    A certificate's revocation is checked from the CRL the certificate itself names = decision:
+      id: oaqiekz
+      why: >
+        The chain walk checked signatures, entitlement and validity windows and never asked whether
+        a certificate had been revoked, which is the one question a validity window cannot answer:
+        a compromised signer is revoked years before its notAfter. The EU leaf certificates carry a
+        cRLDistributionPoints extension and the CA publishes a real CRL with real revocations in it,
+        so this is reachable rather than theoretical. THE DISTRIBUTION POINT COMES FROM THE
+        CERTIFICATE AND THE FETCH COMES FROM THE CALLER, the same split as the status list
+        (@litpri) and for a weaker version of the same reason -- a CRL is per-CA rather than per
+        credential, so fetching one leaks far less than a status-list request, and the argument
+        here is mostly that a verifier which reaches the network on its own has failures that are
+        somebody else's outage. A STALE CRL IS A REFUSAL RATHER THAN A PASS. Its nextUpdate is the
+        CA saying how long the answer is good for, and treating an expired one as "no revocations
+        found" would turn an outage at the CA into a silent acceptance of revoked certificates --
+        which is the failure mode this exists to prevent, arriving through the door left open for
+        convenience. Rejected checking OCSP as well, which the certificates do not offer, and
+        rejected walking to a full path validator, which is a larger dependency than the one check
+        actually reachable here justifies. Tradeoff: a caller that supplies no resolver gets a
+        verdict saying certificates went unchecked, and a caller behind a firewall that cannot
+        reach the CA cannot verify at all rather than verifying with a caveat.
