@@ -41,3 +41,16 @@ The issuing CA, `CN=PID Issuer CA - UT 02`, fetched from the AIA extension of th
 the token's own `x5c` (`https://preprod.pki.eudiw.dev/aia/PIDIssuerCA02-UT.cacert.pem`). Held
 here so the vector verifies without a network call, and so what the suite trusts is visible in
 the tree rather than fetched at runtime.
+
+
+## `eudi-pid-ca-ut-02.crl`
+
+The certificate revocation list the vectors' signing certificate names in its own
+`cRLDistributionPoints`, fetched 2026-08-28 from `https://preprod.pki.eudiw.dev/crl/pid_CA_UT_02.crl`.
+Signed by `CN=PID Issuer CA - UT 02`, covering 2026-08-27T15:49Z to 2026-08-29T15:49Z, with two
+genuinely revoked serials on it from 2025-06-26.
+
+Neither revocation is our signer, so the real list can only prove the passing case; the failing one
+is built in the `revoked_issuer` fixture. **Its window is two days wide**, so the CRL tests pin
+`now` to 2026-08-28T12:00Z rather than reusing the vectors' own instant — the same discipline, for
+a much narrower window.

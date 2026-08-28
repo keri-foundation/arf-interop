@@ -266,6 +266,43 @@ REVOKED = ErrorCode(
     args=("index", "status"),
 )
 
+# --- certificate revocation ---
+
+MALFORMED_CRL = ErrorCode(
+    "e.input.format.crl.f",
+    "Those bytes do not read as a revocation list.",
+    detail="The revocation list does not parse as DER or PEM: {cause}.",
+    args=("cause",),
+)
+
+CRL_UNTRUSTED = ErrorCode(
+    "e.proof.crl.sig.f",
+    "That revocation list was not signed by the authority it claims to speak for.",
+    detail="The list does not verify under {issuer}.",
+    args=("issuer",),
+    hint="A list trusted because it parsed would let anyone revoke anybody's certificate, or "
+         "hide a revocation by serving an empty one.",
+)
+
+CRL_STALE = ErrorCode(
+    "e.proof.crl.stale.f",
+    "That revocation list is outside the window its issuer vouched for.",
+    detail="The list covers {start} to {end}, and this was checked at {checked}.",
+    args=("start", "end", "checked"),
+    hint="nextUpdate is the CA saying how long the answer is good for. Reading an expired list as "
+         "'no revocations found' turns an outage at the CA into silent acceptance of revoked "
+         "certificates.",
+)
+
+CERTIFICATE_REVOKED = ErrorCode(
+    "e.proof.chain.revoked.f",
+    "A certificate in the chain has been revoked by its issuer.",
+    detail="{subject} (serial {serial}) is on its issuer's revocation list.",
+    args=("subject", "serial"),
+    hint="A validity window cannot express this: a compromised signer is revoked long before its "
+         "notAfter.",
+)
+
 # --- what is deferred, refused by name rather than skipped ---
 
 NOT_BINDABLE = ErrorCode(

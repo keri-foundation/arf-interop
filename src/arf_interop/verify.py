@@ -5,10 +5,12 @@ list is a different problem with a different shape, and one no Python library cu
 the list that matters most — TS 119 612 now carries only QEAA providers, and everything else moved
 to a TS 119 602 List of Trusted Entities (`bakobo/interop` tick 4c56).
 
-**Certificate revocation is not checked** — no CRL, no OCSP. Token Status List *is*, when a caller
-supplies a resolver (`this.i` @litpri); without one the verdict says so rather than staying quiet.
-The remaining gap is named here rather than left to be discovered, because a verifier that silently
-skips a check is worse than one that has none: the first invites reliance the second never asks for.
+Two revocation questions, both answered when a caller supplies the fetch and both reported when it
+does not: **Token Status List** for the credential (`this.i` @litpri) and **CRL** for the
+certificates that signed it (@oaqiekz). What is still absent is OCSP, which these certificates do
+not offer, and full path validation — name constraints, path length, policy processing. Named here
+rather than left to be discovered, because a verifier that silently skips a check is worse than one
+that has none: the first invites reliance the second never asks for.
 """
 
 from __future__ import annotations
@@ -56,6 +58,13 @@ class Verdict:
     certificate: x509.Certificate
     """The leaf that signed it, for a caller that needs to read or record what it trusted."""
 
+    certificates_checked: bool
+    """Whether any certificate in the chain had its revocation list consulted.
+
+    ``False`` means nobody looked, for the same reason and with the same caveat as
+    ``revocation_checked``: a caller who declined the fetch and one who forgot look identical here.
+    """
+
     revocation_checked: bool
     """Whether a status list was consulted.
 
@@ -82,7 +91,7 @@ def _b64(raw: bytes) -> str:
 
 
 def verify_eaa(*, token: str, anchors, now: datetime.datetime,
-               status_resolver=None, audience: str | None = None,
+               status_resolver=None, crl_resolver=None, audience: str | None = None,
                nonce: str | None = None, require_binding: bool = False) -> Verdict:
     """Check an SD-JWT VC end to end and return what it says.
 
@@ -95,6 +104,10 @@ def verify_eaa(*, token: str, anchors, now: datetime.datetime,
     from yesterday, fails here. ``require_binding`` turns a missing KB-JWT into a refusal, which a
     caller wants whenever it solicited the presentation itself.
 
+    ``crl_resolver`` turns a CRL distribution point into the bytes of that list, and answers the
+    one question a validity window cannot: whether a certificate has been revoked since it was
+    issued.
+
     ``status_resolver`` turns a status-list URI into the bytes of that list. Supply one and a
     credential carrying a ``status`` claim gets its revocation checked; omit it and the verdict
     says revocation went unchecked. The fetch is the caller's because it is a disclosure: asking
@@ -106,6 +119,8 @@ def verify_eaa(*, token: str, anchors, now: datetime.datetime,
     chain = _chain(header)
     _check_thumbprint(header, chain[0])
     _check_chain(chain, anchors=anchors, now=now)
+    certificates_checked = _check_certificates(chain, anchors=anchors, resolver=crl_resolver,
+                                               now=now)
     payload = _check_signature(issuer_jwt, chain[0])
     _check_times(payload, now=now)
     claims = _resolve(payload, disclosures)
@@ -113,7 +128,23 @@ def verify_eaa(*, token: str, anchors, now: datetime.datetime,
                            now=now, required=require_binding)
     checked = _check_revocation(claims, anchors=anchors, now=now, resolver=status_resolver)
     return Verdict(claims=claims, issuer=claims.get("iss"), certificate=chain[0],
+                   certificates_checked=certificates_checked,
                    revocation_checked=checked, holder_bound=bound)
+
+
+def _check_certificates(chain, *, anchors, resolver, now) -> bool:
+    """Walk the chain against its revocation lists, anchor included.
+
+    The anchor is appended so the last certificate in ``x5c`` has something above it to have its
+    own list verified against — without that, the topmost link is the one nobody checks.
+    """
+    from .crl import demand_not_revoked
+
+    trusted = {a.subject.rfc4514_string(): a for a in anchors}
+    top = chain[-1]
+    above = trusted.get(top.issuer.rfc4514_string())
+    full = [*chain, above] if above is not None and above is not top else list(chain)
+    return demand_not_revoked(full, resolver=resolver, now=now)
 
 
 def _check_revocation(claims: dict, *, anchors, now, resolver) -> bool:

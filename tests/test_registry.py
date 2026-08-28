@@ -46,6 +46,10 @@ RAISED_BY = {
     "MALFORMED_STATUS_LIST": "test_status.py",
     "STATUS_INDEX_OUT_OF_RANGE": "test_status.py",
     "REVOKED": "test_status.py",
+    "MALFORMED_CRL": "test_crl.py",
+    "CRL_UNTRUSTED": "test_crl.py",
+    "CRL_STALE": "test_crl.py",
+    "CERTIFICATE_REVOKED": "test_crl.py",
 }
 """Where each code is provoked by a real operation, rather than constructed in a registry test."""
 

@@ -479,3 +479,61 @@ def holder_pair():
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
         serialization.NoEncryption()))
     return jwk, private
+
+
+@pytest.fixture
+def revoked_issuer():
+    """A signer whose own CA has revoked it, and a token signed before that happened.
+
+    The real EU CRL has two revocations on it but neither is the certificate that signed our
+    vectors, so the passing case is all it can prove. This builds the failing one.
+    """
+    from cryptography import x509
+    from joserfc.jwk import ECKey
+
+    from arf_interop.certs import x5c_values, x5t_s256
+    from arf_interop.mint import sign_sd_jwt
+
+    ca_key = ec.generate_private_key(ec.SECP256R1())
+    anchor = _certify(subject_key=ca_key, subject_name="Revoking CA",
+                      issuer_key=ca_key, issuer_name="Revoking CA", ca=True)
+
+    leaf_key = ec.generate_private_key(ec.SECP256R1())
+    leaf = (
+        x509.CertificateBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Disowned Signer")]))
+        .issuer_name(anchor.subject)
+        .public_key(leaf_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(NOT_BEFORE)
+        .not_valid_after(NOT_AFTER)
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(x509.CRLDistributionPoints([x509.DistributionPoint(
+            full_name=[x509.UniformResourceIdentifier("https://ca.test/revoked.crl")],
+            relative_name=None, reasons=None, crl_issuer=None)]), critical=False)
+        .sign(ca_key, hashes.SHA256())
+    )
+
+    crl = (
+        x509.CertificateRevocationListBuilder()
+        .issuer_name(anchor.subject)
+        .last_update(datetime.datetime(2026, 8, 28, tzinfo=datetime.timezone.utc))
+        .next_update(datetime.datetime(2026, 8, 30, tzinfo=datetime.timezone.utc))
+        .add_revoked_certificate(
+            x509.RevokedCertificateBuilder()
+            .serial_number(leaf.serial_number)
+            .revocation_date(datetime.datetime(2026, 8, 28, tzinfo=datetime.timezone.utc))
+            .build())
+        .sign(ca_key, hashes.SHA256())
+    ).public_bytes(serialization.Encoding.DER)
+
+    issued = datetime.datetime(2026, 8, 28, 12, 0, tzinfo=datetime.timezone.utc)
+    token = sign_sd_jwt(
+        disclosures=(),
+        claims={"vct": "urn:example:age", "iss": "https://revoked.test",
+                "iat": int(issued.timestamp()), "exp": int(issued.timestamp()) + 3600},
+        key=ECKey.import_key(leaf_key.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption())),
+        header={"x5c": x5c_values([leaf, anchor]), "x5t#S256": x5t_s256(leaf)})
+    return token, anchor, crl
