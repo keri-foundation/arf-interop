@@ -144,3 +144,31 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         actually reachable here justifies. Tradeoff: a caller that supplies no resolver gets a
         verdict saying certificates went unchecked, and a caller behind a firewall that cannot
         reach the CA cannot verify at all rather than verifying with a caveat.
+    Path constraints are enforced; policy processing and OCSP are refused rather than faked = decision:
+      id: kfjykq3v
+      why: >
+        The chain walk checks signatures, entitlement, validity and revocation, and three things
+        remained: path length, name constraints, and RFC 5280 policy processing. They are not one
+        piece of work and they do not get one answer. PATH LENGTH IS ENFORCED, because it is
+        unambiguous and because the EU CA actually sets it -- CN=PID Issuer CA - UT 02 declares
+        pathLenConstraint 0, meaning it may issue end-entity certificates and no sub-CAs, and a
+        validator ignoring that would accept an intermediate the CA forbade. NAME CONSTRAINTS ARE
+        ENFORCED FOR THE NAME FORMS WE IMPLEMENT AND REFUSED FOR THE REST. A constraint we skip is
+        a constraint the CA imposed and we ignored, so an unimplemented form is a refusal rather
+        than a pass -- fail closed, exactly as everywhere else here. That is deliberately awkward:
+        it means a chain we cannot fully judge is a chain we decline, and a caller meeting one has
+        to come and say so. POLICY PROCESSING IS NOT IMPLEMENTED AND NOT FAKED. RFC 5280 6.1.3-6.1.5
+        is a state machine over policy trees, mappings and inhibit flags that is famously easy to
+        get subtly wrong, no certificate in the EU chain carries a policy extension we would act on,
+        and the value here does not justify hand-rolling one. Rejected doing it partially, because
+        partial policy processing that reports success is worse than none: it invites exactly the
+        reliance it has not earned. OCSP IS NOT IMPLEMENTED, BECAUSE THERE IS NOTHING TO IMPLEMENT
+        IT AGAINST. Every certificate in the EU test PKI carries an AIA with caIssuers only and no
+        OCSP responder, so code written for it could be tested against nothing but our own mock --
+        which is the self-referential trap this repo has now been caught by twice, and declining it
+        the third time is cheaper than discovering it again. Rejected adopting
+        pyhanko-certvalidator wholesale, which would answer all of this: it is only four packages,
+        and one of them is oscrypto, unreleased since 2022, which is not a dependency to put under
+        a verifier. Left as the documented escape hatch for a caller who needs full validation.
+        Tradeoff: this repo's chain validation is now good enough to name precisely and still is
+        not RFC 5280, and the docstring has to keep saying so.
