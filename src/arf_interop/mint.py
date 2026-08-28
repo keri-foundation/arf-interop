@@ -32,6 +32,24 @@ SEPARATOR = "~"
 
 _RESERVED = ("_sd", "_sd_alg")
 
+STRUCTURAL_KEYS = ("_sd", "_sd_alg", "...")
+"""Keys RFC 9901 reserves for its own bookkeeping, at every depth rather than only at the top.
+
+``_sd`` and ``_sd_alg`` are stripped by a verifier wherever they appear, and ``...`` marks a
+withheld array element — §4.2.4.2 says the placeholder object "MUST NOT" carry any other key, so an
+object with ``...`` beside real data is malformed rather than data, and the verifier refuses it
+(``MALFORMED_ARRAY_MARKER``).
+
+Which means a claim value containing any of these three is a credential we can mint and cannot
+verify. Refusing at the mint puts the failure in front of the party who can fix it, rather than
+leaving a holder to discover it at a relying party. Found by the mutation property in
+``tests/test_properties.py``, which generated ``[{"0": None, "...": None}]`` as an ordinary claim
+value and produced a token our own verifier rejected.
+"""
+
+MAX_CLAIM_DEPTH = 64
+"""How deep a claim value may nest, matching the verifier's own bound."""
+
 MIN_SALT_CHARS = 22
 """The shortest salt this mint will put on the wire: 22 base64url characters, 128 bits' worth.
 
@@ -89,6 +107,10 @@ def assemble(*, disclosures, claims: dict, minimum_digests: int | None = None) -
             raise errors.RESERVED_CLAIM(claim=reserved)
 
     _demand_usable_salts(disclosures)
+    for item in disclosures:
+        _demand_no_structural_keys(item.value, where=item.name)
+    for name, value in claims.items():
+        _demand_no_structural_keys(value, where=name)
 
     if minimum_digests is not None:
         if isinstance(minimum_digests, bool) or not isinstance(minimum_digests, int):
@@ -114,6 +136,29 @@ def assemble(*, disclosures, claims: dict, minimum_digests: int | None = None) -
         payload["_sd"] = sorted(entries)
         payload["_sd_alg"] = DIGEST_ALG
     return payload
+
+
+def _demand_no_structural_keys(value, *, where: str, depth: int = 0) -> None:
+    """Refuse a claim value carrying a key RFC 9901 reserves for its own bookkeeping.
+
+    Recursive, because the verifier strips ``_sd`` and refuses a stray ``...`` at every depth, so a
+    check that only looked at the top level would let through exactly the values that break.
+
+    The depth bound mirrors the verifier's: an issuer handing us a claim value nested tens of
+    thousands deep is not a case worth supporting, and recursing into it would exhaust the stack
+    here instead of there.
+    """
+    if depth > MAX_CLAIM_DEPTH:
+        raise errors.CLAIM_TOO_DEEP(claim=where, bound=MAX_CLAIM_DEPTH)
+    if isinstance(value, dict):
+        for key in value:
+            if key in STRUCTURAL_KEYS:
+                raise errors.STRUCTURAL_KEY_IN_CLAIM(claim=where, key=key)
+        for nested in value.values():
+            _demand_no_structural_keys(nested, where=where, depth=depth + 1)
+    elif isinstance(value, list):
+        for nested in value:
+            _demand_no_structural_keys(nested, where=where, depth=depth + 1)
 
 
 def _demand_usable_salts(disclosures) -> None:

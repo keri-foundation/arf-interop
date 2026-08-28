@@ -282,3 +282,28 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         Found while vendoring draft-ietf-oauth-status-list-13's published vectors, which is the
         second time this round that reading somebody else's bytes has surfaced something no amount
         of branch coverage would.
+    Properties are generated, and what they find is pinned by hand = decision:
+      id: j4wr2n
+      why: >
+        Every gap this repo has found came from an input nobody thought to write down, and two of
+        them -- non-integer time claims and unbounded recursion -- escaped as uncaught TypeError and
+        RecursionError, outside the error contract entirely, while branch coverage sat at 100%
+        because there was no branch to cover. That is the shape Hypothesis is for, and none of the
+        five SD-JWT implementations read for this work uses it. Four properties: nothing escapes the
+        error contract (any input either returns a Verdict or raises a coded BakoboError); what we
+        mint we verify, claims equal; a mutated token never GAINS a claim (subset, not equality --
+        dropping a disclosure is what selective disclosure IS); and the status-list packing round
+        trips at every width. Found six crashes in about two hours, all one shape: A TYPE CONFUSION
+        AT A LAYER BOUNDARY -- valid at the layer that produced it, unchecked at the layer that
+        consumed it. Base64 decodes so JSON parses so it must be an object; DER loads so its fields
+        must read; the claim is called status so it must be a status. Reviewing code does not catch
+        these, because reading code is how they got written. REJECTED COMMITTING THE EXAMPLE
+        DATABASE, which the plan called for: a blob of shrunk inputs is unreviewable and rots
+        against the strategies. Each finding is pinned as a deterministic row beside the property
+        that found it, and .hypothesis/ is gitignored. Tradeoff: the properties are nondeterministic
+        across runs even at a fixed Hypothesis seed, because each example builds real EC keys, so a
+        CI failure may not reproduce first try -- which is the price of testing the real signing
+        path rather than a stub, and the pinned rows are what make each fix permanent. Also worth
+        recording: three sweep failures were the PROPERTY claiming too much rather than the code
+        being wrong. Deciding which is the discipline; a run that never makes you fix a property is
+        probably not generating anything interesting.

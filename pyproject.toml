@@ -39,6 +39,11 @@ dev = [
     # Python past 3.12, and its released wheel has a non-conformant JSON serialization. It is
     # here to disagree with us, not to be depended on.
     "sd-jwt>=0.10.4",
+    # Generative testing (T8). Every gap this repo has found came from an input nobody thought to
+    # write down -- two of them escaped as uncoded exceptions, which is exactly the invariant
+    # test_registry.py asserts globally and exactly the shape Hypothesis is for. None of the five
+    # SD-JWT implementations read for this work uses it.
+    "hypothesis>=6.100",
 ]
 
 [build-system]

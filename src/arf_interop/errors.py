@@ -599,3 +599,36 @@ OVERSIZE_STATUS_LIST = ErrorCode(
          "The chain walk runs first, so this needs a certificate under a trusted anchor, and in a "
          "national PKI there are thousands of those.",
 )
+
+
+UNUSABLE_PUBLIC_KEY = ErrorCode(
+    "e.input.format.certificate.key.f",
+    "That certificate parses but has no key anyone can use.",
+    detail="{subject} carries a SubjectPublicKeyInfo that will not load: {cause}.",
+    args=("subject", "cause"),
+    hint="Parsing a certificate does not check that its public key is a valid point on its curve, "
+         "so a single flipped bit produces one that loads and then fails the first time a "
+         "signature is checked against it. Coded rather than left as the library's ValueError, "
+         "because a caller matching on this repo's errors would not catch that one.",
+)
+
+
+STRUCTURAL_KEY_IN_CLAIM = ErrorCode(
+    "e.input.format.claims.structural.f",
+    "That claim value contains a key RFC 9901 reserves for its own bookkeeping.",
+    detail="The value of {claim} carries the key {key!r}.",
+    args=("claim", "key"),
+    hint="_sd and _sd_alg are stripped by a verifier wherever they appear, and an object holding "
+         "'...' beside other keys is a malformed array placeholder rather than data. Minting one "
+         "would produce a credential this library cannot verify, so the refusal belongs here "
+         "rather than at a relying party.",
+)
+
+CLAIM_TOO_DEEP = ErrorCode(
+    "e.input.format.claims.depth.f",
+    "That claim value nests deeper than I will walk.",
+    detail="{claim} nests past {bound} levels.",
+    args=("claim", "bound"),
+    hint="The same bound the verifier applies. A value this deep is not a credential anybody "
+         "meant to issue, and recursing into it exhausts the stack rather than refusing.",
+)

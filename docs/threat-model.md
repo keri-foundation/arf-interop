@@ -246,6 +246,41 @@ specification's own test vectors use. Decompressed incrementally rather than wit
 about indices past the cut with `STATUS_INDEX_OUT_OF_RANGE`, a refusal for the wrong reason pointing
 at the wrong party. **Interop cost: none plausible.**
 
+### F13–F17 — Six crashes a machine found that nobody had thought to write
+
+**All from the generative rows in `tests/test_properties.py` (T8), across about two hours.** Each is
+the same shape as F6 (`TypeError` on a non-integer time claim) and F9 (`RecursionError` on deep
+nesting): an uncaught exception, outside the error contract, invisible at 100% branch coverage
+because there was no branch to cover. A caller's `except BakoboError` catches none of them.
+
+- **F13, an unusable public key.** A flipped bit in an EC point produces a certificate that loads
+  and then raises a bare `ValueError: Invalid key` when anyone asks for the key. Now
+  `UNUSABLE_PUBLIC_KEY`.
+- **F14, a header that is valid JSON and not an object.** `"M0"` decodes to the byte `3`, which
+  `json.loads` reads as the integer 3, and every reader downstream called `.get` on an int. Now a
+  coded `MALFORMED_HEADER`, and the same check on the signed payload and the key-binding payload —
+  a signature proves who wrote the bytes and nothing about their shape.
+- **F15, lazy DER parsing.** `load_der_x509_certificate` parses lazily, so a certificate with a
+  corrupt issuer name loads without complaint and raises `ValueError: error parsing asn1 value` from
+  the middle of the chain walk. Fixed by materializing every field at the boundary — the same
+  bound-before-you-trust rule the token size check follows.
+- **F16, `status` and `cnf` read as objects without being checked.** `(claims.get("status") or
+  {}).get("status_list")` reads `True` as truthy and calls `.get` on it. Both claims are
+  attacker-influenced and can arrive as any JSON value. The idiom is common and is wrong wherever
+  the value is not yours.
+- **F17, a credential we could mint and could not verify.** A claim value containing `_sd`,
+  `_sd_alg` or `...` produces a token our own verifier rejects — the verifier is right (RFC 9901
+  §4.2.4.2 says a placeholder "MUST NOT" carry any other key), and the asymmetry was the bug. Now
+  refused at the mint, where the party who can fix it will see it.
+
+The lesson is narrower than "use fuzzing" and worth stating exactly. **Every one of these is a type
+confusion at a layer boundary** — valid at the layer that produced it, unchecked at the layer that
+consumed it. Base64 decodes, so JSON parses, so it must be an object. DER loads, so its fields must
+read. The claim is called `status`, so it must be a status. Nothing in a review catches these
+reliably, because reading code is how they got written.
+
+---
+
 ---
 
 ## Two privacy leaks, which are not in the register above because they are not attacks

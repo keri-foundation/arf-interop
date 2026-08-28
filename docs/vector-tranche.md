@@ -199,6 +199,21 @@ went in.
 **Exit:** both properties, with a pinned example database so a failure found in CI is reproducible
 rather than a story about a seed.
 
+**Done, and it earned its place** — `tests/test_properties.py`, `this.i` @j4wr2n. Six crashes in
+about two hours of hunting, all the same shape as F6 and F9 and none of them a thing anyone would
+have thought to write down. They are F13–F17 in the threat model.
+
+One correction to the plan. The exit criterion asked for a committed example database; that is the
+wrong artifact. A blob of shrunk inputs is unreviewable and rots against the strategies. Each
+finding is instead pinned as a deterministic row in the same file, next to the property that found
+it, and `.hypothesis/` is gitignored.
+
+Worth recording honestly: three of the failures the sweep produced were the *property* claiming too
+much rather than the code being wrong — a strategy generating reserved keys, and an assertion
+searching rendered JSON by substring when a legitimate claim value was the string `"_sd"`. Deciding
+which of the two is wrong is the whole discipline, and a run that has never made you fix a property
+probably is not generating anything interesting.
+
 ## T9 — Duplicate salts at mint  `~3pqz`
 
 The verifier refuses duplicate disclosures. The mint will happily produce two disclosures sharing a

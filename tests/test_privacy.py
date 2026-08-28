@@ -252,3 +252,68 @@ def test_the_floor_is_a_length_check_and_says_so():
 
     assert assemble(disclosures=(Disclosure(salt=weak_but_long, name="a", value=1),),
                     claims=BASE)["_sd"]
+
+
+# --- structural keys in claim values (found by the mutation property, fixed at the mint) ---
+
+@pytest.mark.parametrize("key", ["_sd", "_sd_alg", "..."])
+def test_a_claim_value_carrying_a_reserved_key_is_refused_at_the_mint(key, raises_code):
+    """**A credential we could mint and could not verify.**
+
+    RFC 9901 reserves these three. A verifier strips ``_sd`` and ``_sd_alg`` wherever they appear,
+    and §4.2.4.2 says an array placeholder "MUST NOT" carry any key besides ``...`` — so an object
+    holding one beside real data is malformed rather than data, and our own verifier refuses it.
+
+    The generative round-trip property produced ``[{"0": None, "...": None}]`` as an ordinary claim
+    value and got back a token this library rejects. The asymmetry was the bug, not the refusal,
+    and the fix puts the failure in front of the party who can do something about it.
+    """
+    with raises_code(errors.STRUCTURAL_KEY_IN_CLAIM):
+        assemble(disclosures=(Disclosure(salt="0ABzZWRpYWdldmVjbm9uYzA0",
+                                         name="a", value={key: "x"}),),
+                 claims=BASE)
+
+
+@pytest.mark.parametrize("key", ["_sd", "..."])
+def test_a_reserved_key_nested_deep_inside_a_value_is_refused_too(key, raises_code):
+    """The check walks, because the verifier's stripping walks."""
+    buried = {"a": [{"b": {"c": [{key: 1}]}}]}
+
+    with raises_code(errors.STRUCTURAL_KEY_IN_CLAIM):
+        assemble(disclosures=(Disclosure(salt="0ABzZWRpYWdldmVjbm9uYzA0",
+                                         name="a", value=buried),),
+                 claims=BASE)
+
+
+def test_a_reserved_key_in_a_clear_claim_is_refused_at_any_depth(raises_code):
+    """Not only in disclosures. A clear claim goes into the same payload and is walked the same."""
+    with raises_code(errors.STRUCTURAL_KEY_IN_CLAIM):
+        assemble(disclosures=(), claims={**BASE, "extra": {"nested": {"_sd_alg": "sha-256"}}})
+
+
+def test_a_claim_value_nested_past_the_bound_is_refused(raises_code):
+    """The mint's depth bound mirrors the verifier's, and for the same reason.
+
+    Without it the recursion happens here instead of there — a ``RecursionError`` out of the mint
+    rather than out of the verifier, which is the same escape from the error contract at the other
+    end of the pipeline.
+    """
+    deep = value = {}
+    for _ in range(200):
+        value["n"] = {}
+        value = value["n"]
+
+    with raises_code(errors.CLAIM_TOO_DEEP):
+        assemble(disclosures=(Disclosure(salt="0ABzZWRpYWdldmVjbm9uYzA0", name="a", value=deep),),
+                 claims=BASE)
+
+
+def test_an_ordinary_nested_value_is_untouched_by_either_check():
+    """The counterweight: real nested data mints without complaint."""
+    value = {"address": {"country": "AT", "lines": ["Trauner", "3331"]}}
+
+    payload = assemble(
+        disclosures=(Disclosure(salt="0ABzZWRpYWdldmVjbm9uYzA0", name="a", value=value),),
+        claims=BASE)
+
+    assert len(payload["_sd"]) == 1

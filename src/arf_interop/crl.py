@@ -63,7 +63,9 @@ def read_crl(*, raw: bytes, issuer: x509.Certificate, now: datetime.datetime) ->
         except Exception as failure:
             raise errors.MALFORMED_CRL(cause=failure) from failure
 
-    if not crl.is_signature_valid(issuer.public_key()):
+    from .verify import _public_key
+
+    if not crl.is_signature_valid(_public_key(issuer)):
         raise errors.CRL_UNTRUSTED(issuer=issuer.subject.rfc4514_string())
 
     if crl.last_update_utc > now:

@@ -81,8 +81,10 @@ def _demand_matches_cnf(token: str, holder_key) -> None:
     body = head.split(".")[1]
     payload = json.loads(urlsafe_b64decode(body + "=" * (-len(body) % 4)))
 
-    confirmed = (payload.get("cnf") or {}).get("jwk")
-    if not confirmed:
+    from .verify import _member
+
+    confirmed = _member(_member(payload, "cnf"), "jwk")
+    if not isinstance(confirmed, dict):
         raise errors.NOT_BINDABLE()
 
     mine = holder_key.as_dict(private=False)

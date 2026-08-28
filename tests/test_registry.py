@@ -76,6 +76,9 @@ RAISED_BY = {
     "REUSED_SALT": "test_privacy.py",
     "WEAK_SALT": "test_privacy.py",
     "OVERSIZE_STATUS_LIST": "test_status_vectors.py",
+    "UNUSABLE_PUBLIC_KEY": "test_properties.py",
+    "STRUCTURAL_KEY_IN_CLAIM": "test_privacy.py",
+    "CLAIM_TOO_DEEP": "test_privacy.py",
 }
 """Where each code is provoked by a real operation, rather than constructed in a registry test."""
 

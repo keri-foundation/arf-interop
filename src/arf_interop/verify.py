@@ -348,7 +348,9 @@ def _check_revocation(claims: dict, *, anchors, now, resolver,
     """
     from .status import Status, read_status_list
 
-    reference = (claims.get("status") or {}).get("status_list")
+    # ``or {}`` is not enough: a claim named ``status`` can carry any JSON value at all, and
+    # ``True or {}`` is ``True``. The generative rows found this by disclosing a boolean ``status``.
+    reference = _member(_member(claims, "status"), "status_list")
     if resolver is None or not isinstance(reference, dict):
         reason = ("no status_resolver was supplied, so no status list was fetched"
                   if resolver is None else
@@ -368,6 +370,17 @@ def _check_revocation(claims: dict, *, anchors, now, resolver,
     if standing is not Status.VALID:
         raise errors.REVOKED(index=reference.get("idx"), status=standing.name)
     return True, None
+
+
+def _member(node, name: str):
+    """``node[name]`` when ``node`` is an object, and ``None`` for anything else.
+
+    Every claim in a resolved payload is attacker-influenced, including the ones with structural
+    meaning: ``status`` and ``cnf`` can arrive as a boolean, a string or a list, and the idiomatic
+    ``(x.get(k) or {}).get(j)`` reads ``True`` as truthy and then calls ``.get`` on it. Two crashes
+    of exactly that shape, found by the generative rows.
+    """
+    return node.get(name) if isinstance(node, dict) else None
 
 
 def _demand_bounded(token: str) -> None:
@@ -407,8 +420,8 @@ def _check_binding(token: str, binding, payload: dict, *, audience, nonce, now,
             raise errors.KEY_BINDING_ABSENT()
         return False, note(caveats.HOLDER_UNBOUND)
 
-    confirmed = (payload.get("cnf") or {}).get("jwk")
-    if not confirmed:
+    confirmed = _member(_member(payload, "cnf"), "jwk")
+    if not isinstance(confirmed, dict):
         raise errors.KEY_BINDING_MISMATCH(
             cause="the presentation is bound but the credential names no cnf key")
 
@@ -425,7 +438,8 @@ def _check_binding(token: str, binding, payload: dict, *, audience, nonce, now,
         raise errors.KEY_BINDING_MISMATCH(
             cause=f"it does not verify under the cnf key: {failure}") from failure
 
-    claims = json.loads(checked.payload)
+    claims = _object(checked.payload, errors.KEY_BINDING_MISMATCH,
+                     cause="its payload is not a JSON object")
 
     presented = token.rsplit(SEPARATOR, 1)[0] + SEPARATOR
     if claims.get("sd_hash") != sd_hash(presented):
@@ -457,10 +471,21 @@ def _check_binding(token: str, binding, payload: dict, *, audience, nonce, now,
 
 
 def _header(issuer_jwt: str) -> dict:
+    """The protected header, which has to be a JSON object and not merely valid JSON.
+
+    ``"M0"`` decodes to the byte ``3``, which ``json.loads`` reads as the integer 3, and every
+    reader downstream then calls ``.get`` on an int. The fourth uncoded exception this repo has
+    had — found by the generative rows in ``tests/test_properties.py`` — and the same shape as the
+    other three: valid at one layer, a type nobody checked at the next.
+    """
     try:
-        return json.loads(_b64decode(issuer_jwt.split(".")[0]))
+        parsed = json.loads(_b64decode(issuer_jwt.split(".")[0]))
     except Exception as failure:
         raise errors.MALFORMED_HEADER(cause=failure) from failure
+    if not isinstance(parsed, dict):
+        raise errors.MALFORMED_HEADER(
+            cause=f"the header decodes to a JSON {type(parsed).__name__}, not an object")
+    return parsed
 
 
 def _chain(header: dict) -> list[x509.Certificate]:
@@ -471,9 +496,37 @@ def _chain(header: dict) -> list[x509.Certificate]:
         raise errors.NO_CHAIN()
     try:
         # Standard base64 here, not base64url: RFC 7515 section 4.1.6 says so explicitly.
-        return [x509.load_der_x509_certificate(b64decode(value)) for value in values]
+        chain = [x509.load_der_x509_certificate(b64decode(value)) for value in values]
+        for cert in chain:
+            _materialize(cert)
     except Exception as failure:
         raise errors.MALFORMED_CHAIN(cause=failure) from failure
+    return chain
+
+
+def _materialize(cert: x509.Certificate) -> None:
+    """Touch every field the chain walk will read, so a lazy parse failure lands here.
+
+    ``load_der_x509_certificate`` parses lazily: a certificate with a corrupt issuer name loads
+    without complaint and raises ``ValueError: error parsing asn1 value`` several checks later,
+    from whichever line happened to ask for the field first. That escaped the error contract
+    entirely — a caller's ``except BakoboError`` would not catch it, and the traceback pointed at a
+    validity check rather than at a malformed certificate.
+
+    Found by the mutation property in ``tests/test_properties.py``, and it is the same
+    bound-before-you-trust rule the token size check follows: force the parse at the boundary, so
+    everything downstream is reading a certificate that is known to parse.
+
+    ``public_key()`` is deliberately absent. It has its own refusal (``UNUSABLE_PUBLIC_KEY``), which
+    says something more specific than "this certificate is malformed", and folding it in here would
+    lose that.
+    """
+    cert.subject.rfc4514_string()
+    cert.issuer.rfc4514_string()
+    cert.not_valid_before_utc, cert.not_valid_after_utc
+    cert.serial_number, cert.signature, cert.tbs_certificate_bytes
+    cert.signature_hash_algorithm
+    list(cert.extensions)
 
 
 def _check_thumbprint(header: dict, leaf: x509.Certificate) -> None:
@@ -673,8 +726,28 @@ def _demand_may_certify(issuer: x509.Certificate, *, signed: x509.Certificate) -
         )
 
 
+def _public_key(cert: x509.Certificate):
+    """The certificate's public key, or a coded refusal if it does not have a usable one.
+
+    ``load_der_x509_certificate`` parses the structure and does not check that the
+    SubjectPublicKeyInfo holds a key that can actually be used. A single flipped bit in an EC point
+    produces a certificate that loads fine and then raises a bare ``ValueError: Invalid key`` from
+    ``cryptography`` the first time anyone asks for the key.
+
+    Found by the mutation property in ``tests/test_properties.py`` — the third uncoded exception
+    this repo has had, after a ``TypeError`` on non-integer time claims and a ``RecursionError`` on
+    deep nesting. All three broke the same invariant: everything this library refuses, it refuses
+    with a code a caller can match on.
+    """
+    try:
+        return cert.public_key()
+    except Exception as failure:
+        raise errors.UNUSABLE_PUBLIC_KEY(
+            subject=cert.subject.rfc4514_string(), cause=failure) from failure
+
+
 def _check_issued_by(cert: x509.Certificate, issuer: x509.Certificate) -> None:
-    key = issuer.public_key()
+    key = _public_key(issuer)
     try:
         if isinstance(key, ec.EllipticCurvePublicKey):
             key.verify(cert.signature, cert.tbs_certificate_bytes,
@@ -692,7 +765,7 @@ def _check_issued_by(cert: x509.Certificate, issuer: x509.Certificate) -> None:
 
 
 def _check_signature(issuer_jwt: str, leaf: x509.Certificate) -> dict:
-    pem = leaf.public_key().public_bytes(
+    pem = _public_key(leaf).public_bytes(
         serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
     )
     try:
@@ -701,7 +774,24 @@ def _check_signature(issuer_jwt: str, leaf: x509.Certificate) -> dict:
         )
     except Exception as failure:
         raise errors.BAD_SIGNATURE(cause=failure) from failure
-    return json.loads(checked.payload)
+    return _object(checked.payload, errors.MALFORMED_HEADER,
+                   cause="the signed payload is not a JSON object")
+
+
+def _object(raw: bytes, code, *, cause: str) -> dict:
+    """Parse a signed body and insist it is an object, with a code rather than a stack trace.
+
+    A signature proves who wrote the bytes and nothing about their shape, so this runs after
+    verification and is no less necessary for that: an issuer under a trusted anchor can still sign
+    the number 3.
+    """
+    try:
+        parsed = json.loads(raw)
+    except Exception as failure:
+        raise code(cause=f"{cause}: {failure}") from failure
+    if not isinstance(parsed, dict):
+        raise code(cause=f"{cause} but a JSON {type(parsed).__name__}")
+    return parsed
 
 
 def _seconds(payload: dict, claim: str):
