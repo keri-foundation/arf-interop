@@ -591,3 +591,51 @@ def two_leaves():
     return (anchor,
             token_from(mallory_cert, mallory_key, "https://pid.gov.example"),
             token_from(honest_cert, honest_key, "https://pid.gov.example"))
+
+
+@pytest.fixture
+def rewrap():
+    """Re-sign somebody else's SD-JWT payload under a chain of ours, disclosures untouched.
+
+    The IETF reference implementation signs with a bare EC key and no ``x5c``, so its artifacts
+    cannot reach our verifier as they stand. This puts a chain around them without touching a
+    single disclosure byte or a single digest — the payload is re-serialized from the JSON they
+    emitted, so every ``_sd`` entry, every salt and every recursive structure is still theirs.
+
+    What that buys and what it does not: the signature becomes ours, so it proves nothing about
+    their signing. Everything downstream of the signature — resolution, digests, array markers,
+    recursion — is still judged against bytes we did not produce, which is the whole point.
+
+    Any key-binding JWT is dropped rather than re-signed. ``sd_hash`` covers the issuer JWT, which
+    has just changed, so a KB-JWT carried across would be a forgery we then had to explain.
+    """
+    import base64
+    import json
+
+    from joserfc import jws
+    from joserfc.jwk import ECKey
+
+    from arf_interop.certs import x5c_values, x5t_s256
+    from arf_interop.registry import registry
+
+    ca_key = ec.generate_private_key(ec.SECP256R1())
+    ca = _certify(subject_key=ca_key, subject_name="Oracle CA", issuer_key=ca_key,
+                  issuer_name="Oracle CA", ca=True)
+    leaf_key = ec.generate_private_key(ec.SECP256R1())
+    leaf = _certify(subject_key=leaf_key, subject_name="Oracle Signer", issuer_key=ca_key,
+                    issuer_name="Oracle CA", ca=False)
+    key = ECKey.import_key(leaf_key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption()))
+
+    def wrap(foreign: str):
+        parts = foreign.strip().split("~")
+        head = parts[0].split(".")[1]
+        payload = json.loads(base64.urlsafe_b64decode(head + "=" * (-len(head) % 4)))
+        signed = jws.serialize_compact(
+            {"alg": "ES256", "typ": "dc+sd-jwt",
+             "x5c": x5c_values([leaf, ca]), "x5t#S256": x5t_s256(leaf)},
+            json.dumps(payload, separators=(",", ":")).encode(), key, registry=registry())
+        return "~".join([signed, *parts[1:-1], ""]), ca
+
+    return wrap

@@ -77,6 +77,19 @@ verifier.
 and a comment saying why that shape is out of scope. The two JSON serializations are expected to be
 refusals — we accept compact only — and that refusal becomes explicit rather than incidental.
 
+**Done** — `tests/vectors/sd-jwt-python/` and `tests/test_reference_vectors.py`, 55 rows. Fifteen
+compact shapes resolve to exactly `verified_contents`; the two JSON serializations refuse with
+`MALFORMED_FRAMING`. **Fifteen out of fifteen on the first run, and no bug was found** — worth
+recording, because a corpus that finds nothing is evidence and a corpus presented as a catch when it
+was not is spin. What it establishes is that the recursive resolution the EU credential forced is
+general rather than shaped to one credential, and it puts nine array shapes and every JSON scalar
+type under test where there were none.
+
+One thing the plan got wrong: the artifacts are not committed upstream, so they had to be generated
+— and the released 0.10.4 wheel cannot run the generator, because its `demo_utils.get_jwk` expects
+`issuer_key` where the committed settings supply `issuer_keys`. Same version string, different code.
+Recorded in the vendored README.
+
 ## T3 — RFC 9901's own example tokens  `~6je4`
 
 `eudi-lib-sdjwt-swift`'s `Tests/Helpers/Constants.swift` carries the specification's published
