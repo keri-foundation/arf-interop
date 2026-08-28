@@ -69,3 +69,49 @@ def test_every_disclosure_from_a_real_credential_survives_the_oracle(reference):
     theirs = {reference._b64hash(item.encoded().encode("ascii")) for item in found}
     assert digests == theirs
     assert len(digests) == 5, "distinct claims must produce distinct digests"
+
+
+# --- M2b: the reference implementation verifies a token we minted end to end ---
+
+def test_the_reference_verifier_accepts_a_token_we_minted(es256_private):
+    """The whole point of the repo, in one row (`this.i` @olymsor).
+
+    Not our digests against their hasher -- their *verifier*, given our serialization, recomputing
+    every digest and matching it against the ``_sd`` we signed. If this passes, the disclosures,
+    the payload bookkeeping, the ``~`` framing and the signature are all shapes their code accepts.
+    """
+    from cryptography.hazmat.primitives import serialization
+    from joserfc.jwk import ECKey
+    from jwcrypto.jwk import JWK
+    from sd_jwt.verifier import SDJWTVerifier
+
+    from arf_interop.disclosures import disclosures_from_aggregate
+    from arf_interop.mint import sign_sd_jwt
+
+    pem = es256_private.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    signing_key = ECKey.import_key(pem)
+
+    found = disclosures_from_aggregate(AGGREGATE)
+    token = sign_sd_jwt(
+        disclosures=found,
+        claims={"vct": "urn:bakobo:sedi-age", "iss": "https://example.test"},
+        key=signing_key,
+    )
+
+    public_pem = es256_private.public_key().public_bytes(
+        serialization.Encoding.PEM,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    issuer_key = JWK.from_pem(public_pem)
+
+    verified = SDJWTVerifier(token, lambda issuer, header: issuer_key).get_verified_payload()
+
+    assert verified["vct"] == "urn:bakobo:sedi-age"
+    assert verified["age_over_21"] is True
+    assert verified["age_over_65"] is False
+    assert verified["as_of"] == "2026-07-14"
+    assert "_sd" not in verified, "their verifier resolves _sd into the claims themselves"
