@@ -11,7 +11,7 @@ import re
 import pytest
 from bakobo.errors import ErrorCode
 
-from arf_interop import errors
+from arf_interop import caveats, errors
 
 RAISED_BY = {
     "BLOCK_CLAIM_COUNT": "test_disclosures.py",
@@ -68,6 +68,8 @@ RAISED_BY = {
     "CRL_UNTRUSTED": "test_crl.py",
     "CRL_STALE": "test_crl.py",
     "CERTIFICATE_REVOKED": "test_crl.py",
+    "REVOCATION_UNVERIFIABLE": "test_caveats.py",
+    "CERTIFICATE_STANDING_UNVERIFIABLE": "test_caveats.py",
 }
 """Where each code is provoked by a real operation, rather than constructed in a registry test."""
 
@@ -119,3 +121,60 @@ def test_codes_are_unique():
     for name, code in _REGISTRY:
         assert code.code not in seen, f"{name} and {seen[code.code]} share {code.code!r}"
         seen[code.code] = name
+
+
+# --- caveats: the same registry discipline for the w. codes ---
+
+REPORTED_BY = {
+    "ISSUER_UNBOUND": "test_caveats.py",
+    "HOLDER_UNBOUND": "test_caveats.py",
+    "REVOCATION_UNCHECKED": "test_caveats.py",
+    "CERTIFICATE_STANDING_UNCHECKED": "test_caveats.py",
+}
+"""Caveats are never raised, so ``RAISED_BY`` cannot hold them. The obligation is the same one."""
+
+_CAVEATS = [
+    (name, value) for name, value in vars(caveats).items()
+    if isinstance(value, ErrorCode)
+]
+
+
+def test_every_caveat_has_a_report_site():
+    """A caveat nobody emits is a promise about a check this repo never actually skips."""
+    assert set(REPORTED_BY) == {name for name, _ in _CAVEATS}
+
+
+@pytest.mark.parametrize("name,code", _CAVEATS, ids=[name for name, _ in _CAVEATS])
+def test_every_caveat_parses_as_the_grammar(name, code):
+    assert CODE_GRAMMAR.match(code.code), f"{name} = {code.code!r}"
+
+
+@pytest.mark.parametrize("name,code", _CAVEATS, ids=[name for name, _ in _CAVEATS])
+def test_every_caveat_is_a_warning_and_not_an_error(name, code):
+    """The sorter is the whole distinction.
+
+    ``dev/standards/error-codes.md`` puts a condition under ``w.`` when its consequences need
+    judgment from a human or another system, which is exactly a check we could not run. Minting one
+    of these as ``e.`` would say this library had decided something it is in no position to decide.
+    """
+    assert code.code.startswith("w."), f"{name} = {code.code!r}"
+
+
+def test_a_caveat_and_its_strict_twin_differ_only_in_the_sorter():
+    """Two of the caveats have an ``e.`` counterpart raised when the caller passes ``strict=``.
+
+    Spelling them as one code with two sorters is the standard's own reading: same condition,
+    differing only in whether the caller has told us its consequences are clear. A drift between
+    the two spellings would quietly turn that into two different conditions.
+    """
+    pairs = [(caveats.REVOCATION_UNCHECKED, errors.REVOCATION_UNVERIFIABLE),
+             (caveats.CERTIFICATE_STANDING_UNCHECKED, errors.CERTIFICATE_STANDING_UNVERIFIABLE)]
+    for warning, error in pairs:
+        assert warning.code[1:] == error.code[1:], f"{warning.code} vs {error.code}"
+
+
+def test_no_caveat_shares_a_code_with_an_error():
+    """One registry, so the uniqueness rule spans both halves of it."""
+    errors_seen = {code.code for _, code in _REGISTRY}
+    for name, code in _CAVEATS:
+        assert code.code not in errors_seen, f"{name} collides with an error"

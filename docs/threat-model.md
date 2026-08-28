@@ -65,8 +65,16 @@ case where a check was skipped and the verdict looks the same as if it had passe
 ever breaks, the doctrine has failed, whatever the individual decision was.
 
 The unwelcome corollary is that a caller who reads only `verify_eaa` returning without an exception
-is getting a weaker guarantee than one who reads the verdict. That is a real ergonomic hazard and
-`strict=` plus a machine-readable caveat register (tranche item T1) exists to close it.
+is getting a weaker guarantee than one who reads the verdict. `Verdict.caveats` closes that: every
+"report" path emits a `w.` code from the same registry as the errors, so a caller can log the set,
+assert it is empty, or match a prefix without knowing which booleans exist this month. `strict=True`
+refuses instead of reporting.
+
+**What strictness costs, measured rather than estimated.** With the Commission's own CRL supplied,
+`strict=True` refuses all six of its credentials, and the thing that stops every one of them is
+`ISSUER_UNBINDABLE` — F1 below, seen from the other side. Relax that and the EHIC credential is
+still refused for `KEY_BINDING_ABSENT`. Two independent reasons a real European credential cannot
+be verified strictly, both in `tests/test_caveats.py` as rows rather than as claims.
 
 ---
 

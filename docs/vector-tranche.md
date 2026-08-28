@@ -43,8 +43,14 @@ every "ask" on at once, so that a deployment that only ever talks to well-formed
 in one place.
 
 **Exit:** every soft path emits a caveat; a test asserts the caveat set and the boolean fields
-cannot disagree; `strict=True` refuses each of the six EU credentials for a named, different
-reason, and that list is the documented interop cost of strictness.
+cannot disagree; `strict=True` refuses the six EU credentials, and the reason is recorded rather
+than assumed.
+
+**Done** — `caveats.py`, `Verdict.caveats`, `strict=`, and `tests/test_caveats.py`. One thing
+came out differently from the plan: the exit criterion assumed strict would refuse each credential
+for a *different* reason, and it does not. With the Commission's CRL supplied, all six stop at
+`ISSUER_UNBINDABLE` — F1 from the other side — and the later gaps only become visible once that one
+is relaxed. Recorded because "each for its own reason" was a guess and this is the measurement.
 
 ## T2 — The reference implementation's seventeen shapes  `~4z5s`
 

@@ -25,6 +25,11 @@ rather than skipped, since skipping means overriding a limit the CA imposed (@kf
 *On revocation:* Token Status List for the credential (@litpri) and CRL for the certificates
 (@oaqiekz), each when a caller supplies the fetch, each reported when they do not.
 
+*What could not be checked* is on the verdict as a ``w.`` caveat rather than left to inference,
+and ``strict=True`` refuses it instead of reporting (@xj4nfg). Strict refuses every credential the
+EU reference issuer emits, which is the measured price of the doctrine rather than a bug in
+either.
+
 *Not done:* RFC 5280 policy processing, which is a state machine over policy trees and inhibit
 flags that is easy to get subtly wrong and which no certificate in the EU chain would exercise;
 and OCSP, because every certificate in that PKI carries an AIA with ``caIssuers`` only and no
@@ -49,6 +54,8 @@ from joserfc import jws
 from joserfc.jwk import ECKey
 
 from . import errors
+from . import caveats
+from .caveats import Caveat, note
 from .certs import x5t_s256
 from .registry import registry
 
@@ -102,6 +109,15 @@ class Verdict:
     proof was checked.
     """
 
+    caveats: tuple[Caveat, ...]
+    """Every check that could not be performed, as ``w.`` codes from ``caveats.py``.
+
+    This is the same information the four booleans above carry, in a form a caller can handle
+    without knowing which four exist. Log the set, assert it is empty, or match a prefix — and
+    ``strict=True`` refuses rather than reporting. The booleans stay because they read better at a
+    call site; a test asserts the two can never disagree.
+    """
+
     issuer_bound: bool
     """Whether ``iss`` was checked against a name the signing certificate asserts.
 
@@ -122,7 +138,7 @@ def _b64(raw: bytes) -> str:
 def verify_eaa(*, token: str, anchors, now: datetime.datetime,
                status_resolver=None, crl_resolver=None, audience: str | None = None,
                nonce: str | None = None, require_binding: bool = False,
-               require_issuer_binding: bool = False) -> Verdict:
+               require_issuer_binding: bool = False, strict: bool = False) -> Verdict:
     """Check an SD-JWT VC end to end and return what it says.
 
     ``anchors`` are the certificates a caller has decided to trust. ``now`` is passed rather than
@@ -142,7 +158,15 @@ def verify_eaa(*, token: str, anchors, now: datetime.datetime,
     credential carrying a ``status`` claim gets its revocation checked; omit it and the verdict
     says revocation went unchecked. The fetch is the caller's because it is a disclosure: asking
     an issuer about a credential tells them it was just presented (@litpri).
+
+    ``strict`` refuses anything this verifier could not establish, rather than reporting it on the
+    verdict: it implies ``require_binding`` and ``require_issuer_binding``, and turns unchecked
+    revocation into a refusal. It is the setting for a deployment that has decided it will not act
+    on a caveat, and it will refuse every credential the EU reference issuer emits — which is the
+    honest measure of what strictness costs, recorded in ``docs/threat-model.md``.
     """
+    require_binding = require_binding or strict
+    require_issuer_binding = require_issuer_binding or strict
     _demand_bounded(token)
     issuer_jwt, disclosures, binding = _split(token)
     header = _header(issuer_jwt)
@@ -150,19 +174,21 @@ def verify_eaa(*, token: str, anchors, now: datetime.datetime,
     chain = _chain(header)
     _check_thumbprint(header, chain[0])
     _check_chain(chain, anchors=anchors, now=now)
-    certificates_checked = _check_certificates(chain, anchors=anchors, resolver=crl_resolver,
-                                               now=now)
+    certificates_checked, standing = _check_certificates(
+        chain, anchors=anchors, resolver=crl_resolver, now=now, strict=strict)
     payload = _check_signature(issuer_jwt, chain[0])
     _check_times(payload, now=now)
-    issuer_bound = _check_issuer(payload, chain[0], required=require_issuer_binding)
+    issuer_bound, unbound = _check_issuer(payload, chain[0], required=require_issuer_binding)
     claims = _resolve(payload, disclosures)
-    bound = _check_binding(token, binding, payload, audience=audience, nonce=nonce,
-                           now=now, required=require_binding)
-    checked = _check_revocation(claims, anchors=anchors, now=now, resolver=status_resolver)
+    bound, unproven = _check_binding(token, binding, payload, audience=audience, nonce=nonce,
+                                     now=now, required=require_binding)
+    checked, unknown = _check_revocation(claims, anchors=anchors, now=now,
+                                         resolver=status_resolver, strict=strict)
+    noted = tuple(c for c in (unbound, unproven, unknown, standing) if c is not None)
     return Verdict(claims=claims, issuer=claims.get("iss"), certificate=chain[0],
                    certificates_checked=certificates_checked,
                    revocation_checked=checked, holder_bound=bound,
-                   issuer_bound=issuer_bound)
+                   issuer_bound=issuer_bound, caveats=noted)
 
 
 CREDENTIAL_TYPES = ("dc+sd-jwt", "vc+sd-jwt")
@@ -180,7 +206,8 @@ def _demand_credential_type(header: dict) -> None:
         raise errors.WRONG_TOKEN_TYPE(typ=typ, expected=", ".join(CREDENTIAL_TYPES))
 
 
-def _check_issuer(payload: dict, leaf: x509.Certificate, *, required: bool) -> bool:
+def _check_issuer(payload: dict, leaf: x509.Certificate, *,
+                  required: bool) -> tuple[bool, Caveat | None]:
     """Bind the ``iss`` claim to a name the signing certificate actually asserts.
 
     The chain walk proves *a* certificate under a trusted anchor signed this. It says nothing about
@@ -198,14 +225,15 @@ def _check_issuer(payload: dict, leaf: x509.Certificate, *, required: bool) -> b
     if not names:
         if required:
             raise errors.ISSUER_UNBINDABLE(claimed=claimed)
-        return False
+        return False, note(caveats.ISSUER_UNBOUND, claimed=claimed)
 
     if claimed not in names:
         raise errors.ISSUER_NOT_CERTIFIED(claimed=claimed, names=", ".join(names))
-    return True
+    return True, None
 
 
-def _check_certificates(chain, *, anchors, resolver, now) -> bool:
+def _check_certificates(chain, *, anchors, resolver, now,
+                        strict: bool = False) -> tuple[bool, Caveat | None]:
     """Walk the chain against its revocation lists, anchor included.
 
     The anchor is appended so the last certificate in ``x5c`` has something above it to have its
@@ -217,10 +245,19 @@ def _check_certificates(chain, *, anchors, resolver, now) -> bool:
     top = chain[-1]
     above = trusted.get(top.issuer.rfc4514_string())
     full = [*chain, above] if above is not None and above is not top else list(chain)
-    return demand_not_revoked(full, resolver=resolver, now=now)
+    if demand_not_revoked(full, resolver=resolver, now=now):
+        return True, None
+
+    reason = ("no crl_resolver was supplied, so no revocation list was fetched"
+              if resolver is None else
+              "no certificate in the chain names a CRL distribution point to fetch")
+    if strict:
+        raise errors.CERTIFICATE_STANDING_UNVERIFIABLE(reason=reason)
+    return False, note(caveats.CERTIFICATE_STANDING_UNCHECKED, reason=reason)
 
 
-def _check_revocation(claims: dict, *, anchors, now, resolver) -> bool:
+def _check_revocation(claims: dict, *, anchors, now, resolver,
+                      strict: bool = False) -> tuple[bool, Caveat | None]:
     """Consult the status list a credential names, when a caller has given us a way to reach it.
 
     Returns whether a check happened. A credential with no ``status`` claim is not unchecked so
@@ -230,7 +267,12 @@ def _check_revocation(claims: dict, *, anchors, now, resolver) -> bool:
 
     reference = (claims.get("status") or {}).get("status_list")
     if resolver is None or not isinstance(reference, dict):
-        return False
+        reason = ("no status_resolver was supplied, so no status list was fetched"
+                  if resolver is None else
+                  "the credential names no status list, so there is nothing to consult")
+        if strict:
+            raise errors.REVOCATION_UNVERIFIABLE(reason=reason)
+        return False, note(caveats.REVOCATION_UNCHECKED, reason=reason)
 
     wanted = reference.get("uri")
     found = read_status_list(token=resolver(wanted), anchors=anchors, now=now)
@@ -242,7 +284,7 @@ def _check_revocation(claims: dict, *, anchors, now, resolver) -> bool:
     standing = found.status(reference.get("idx"))
     if standing is not Status.VALID:
         raise errors.REVOKED(index=reference.get("idx"), status=standing.name)
-    return True
+    return True, None
 
 
 def _demand_bounded(token: str) -> None:
@@ -264,7 +306,8 @@ def _split(token: str):
     return parts[0], parts[1:-1], binding
 
 
-def _check_binding(token: str, binding, payload: dict, *, audience, nonce, now, required) -> bool:
+def _check_binding(token: str, binding, payload: dict, *, audience, nonce, now,
+                   required) -> tuple[bool, Caveat | None]:
     """Check the holder's proof of possession, and report whether one was checked.
 
     Absent is not the same as failed. An issuance-form credential legitimately carries no KB-JWT,
@@ -279,7 +322,7 @@ def _check_binding(token: str, binding, payload: dict, *, audience, nonce, now, 
     if binding is None:
         if required:
             raise errors.KEY_BINDING_ABSENT()
-        return False
+        return False, note(caveats.HOLDER_UNBOUND)
 
     confirmed = (payload.get("cnf") or {}).get("jwk")
     if not confirmed:
@@ -315,7 +358,7 @@ def _check_binding(token: str, binding, payload: dict, *, audience, nonce, now, 
         raise errors.KEY_BINDING_MISMATCH(
             cause="it quotes a nonce this relying party did not choose")
 
-    return True
+    return True, None
 
 
 def _header(issuer_jwt: str) -> dict:

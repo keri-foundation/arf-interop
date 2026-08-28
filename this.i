@@ -172,3 +172,28 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         a verifier. Left as the documented escape hatch for a caller who needs full validation.
         Tradeoff: this repo's chain validation is now good enough to name precisely and still is
         not RFC 5280, and the docstring has to keep saying so.
+    What could not be checked is reported as a caveat, and strict refuses it = decision:
+      id: xj4nfg
+      why: >
+        Three of this verifier's checks cannot be performed against the credentials the European
+        Commission actually issues -- its certificates carry no subjectAltName, so iss binds to
+        nothing; its issuance-form credentials carry no key-binding JWT; and revocation is a fetch
+        we deliberately do not make. The doctrine that resolves this is refuse / report / ask:
+        REFUSE where the specification is unambiguous and no real issuer violates it, REPORT where
+        the check cannot be performed against real data, ASK -- a keyword argument -- where
+        strictness is right for some deployments and fatal for others. The invariant holding all
+        three together is that NOTHING IS EVER SILENTLY TOLERATED. Until now that invariant was
+        carried by four booleans on the Verdict, which keeps the promise only for a caller who
+        knows which four to read; a caller reading "verify_eaa returned without raising" got a
+        materially weaker guarantee and was told nothing. So every soft path now emits a Caveat
+        carrying a w. code from the same registry as the errors, and strict=True refuses instead of
+        reporting. Chose w. codes over a bespoke type because dev/standards/error-codes.md already
+        defines a warning as a condition whose consequences "need judgment from a human or another
+        system", which is exactly a check we could not run -- and the two that have a strict twin
+        are the same code under a different sorter, which is the standard's distinction spelled
+        literally. Rejected making strict the default, because it refuses all six of the
+        Commission's credentials: with their own CRL supplied the thing that stops every one of
+        them is ISSUER_UNBINDABLE, since no EU certificate carries a name to bind iss against.
+        That number is the measured price of the doctrine and is a test rather than a claim.
+        Tradeoff: two representations of the same fact, which can drift -- held together by an
+        invariant test asserting the booleans and the caveat set can never disagree.

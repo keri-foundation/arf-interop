@@ -504,3 +504,28 @@ UNKNOWN_DIGEST = ErrorCode(
     detail="The payload names digest algorithm {alg}, and sha-256 is the only one I recompute.",
     args=("alg",),
 )
+
+# --- strict verification: a check that could not be performed, when the caller said refuse ---
+#
+# These two are deliberately the ``e.`` twins of caveats.py's ``w.`` codes, identical below the
+# sorter. The condition is the same one; what differs is whether the caller has told us their
+# consequences are clear. That is exactly the distinction dev/standards/error-codes.md draws
+# between a warning and an error, and spelling it as one code with two sorters says so.
+
+REVOCATION_UNVERIFIABLE = ErrorCode(
+    "e.proof.revocation.unchecked.f",
+    "Strict verification, and there was no way to learn whether that credential is revoked.",
+    detail="{reason}",
+    args=("reason",),
+    hint="Supply status_resolver, or drop strict= and read Verdict.caveats instead. Refusing is "
+         "the honest answer to a caller who said they would not act on unchecked standing.",
+)
+
+CERTIFICATE_STANDING_UNVERIFIABLE = ErrorCode(
+    "e.proof.certificate.revocation.unchecked.f",
+    "Strict verification, and there was no way to learn whether those certificates are revoked.",
+    detail="{reason}",
+    args=("reason",),
+    hint="Supply crl_resolver, or drop strict=. A chain that checks dates and signatures and stops "
+         "there keeps trusting a certificate its own CA has disowned.",
+)
