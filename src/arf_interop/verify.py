@@ -255,34 +255,96 @@ def _check_times(payload: dict, *, now: datetime.datetime) -> None:
         )
 
 
+ARRAY_ELEMENT_KEY = "..."
+"""How RFC 9901 marks a withheld element inside an array: ``{"...": "<digest>"}``."""
+
+
 def _resolve(payload: dict, encoded) -> dict:
-    """Fold each disclosure into the claims, refusing any that no digest vouches for.
+    """Fold every disclosure into the claims, refusing any that no digest vouches for.
 
     This is what makes selective disclosure mean anything. The ``~``-separated disclosures are not
     covered by the signature, so anyone can append one; what stops that being a forgery is that
-    every disclosure has to match a digest inside the signed payload.
+    every disclosure has to be reachable from a digest inside the signed payload.
+
+    *Reachable*, not *listed at the top*. A disclosed value may itself carry an ``_sd`` array, and
+    the disclosures it vouches for are legitimate even though the outer payload never names them —
+    RFC 9901 calls these recursive disclosures, and the EU reference issuer emits them. Resolution
+    therefore walks: each disclosure that is consumed can bring more into scope, and only when the
+    walk finishes is a leftover disclosure a forgery.
+
+    Arrays get the same treatment through their own marker, ``{"...": digest}``, whose disclosure
+    is a two-element ``[salt, value]`` rather than three.
     """
-    wanted = set(payload.get(DIGEST_KEY) or ())
     stated = payload.get(DIGEST_ALG_KEY, "sha-256")
     if stated != "sha-256":
         raise errors.UNKNOWN_DIGEST(alg=stated)
 
-    claims = {key: value for key, value in payload.items()
-              if key not in (DIGEST_KEY, DIGEST_ALG_KEY)}
-
+    available = {}
     for value in encoded:
         try:
-            salt, name, disclosed = json.loads(_b64decode(value))
+            parsed = json.loads(_b64decode(value))
         except Exception as failure:
             raise errors.MALFORMED_DISCLOSURE(cause=failure) from failure
+        if not isinstance(parsed, list) or len(parsed) not in (2, 3):
+            raise errors.MALFORMED_DISCLOSURE(
+                cause=f"expected a 2- or 3-element array, got {type(parsed).__name__} "
+                      f"of length {len(parsed) if isinstance(parsed, list) else 'n/a'}"
+            )
+        # Over the string as received, never over a re-encoding of what it decoded to. Two issuers
+        # can serialize one array differently and each hashes what it actually emitted, so
+        # rebuilding the JSON here would reject every disclosure from an issuer whose separators
+        # differ from ours.
+        available[_b64(hashlib.sha256(value.encode("ascii")).digest())] = parsed
 
-        # Over the string as received, never over a re-encoding of what it decoded to. Two
-        # issuers can serialize one [salt, name, value] array differently and each hashes what it
-        # actually emitted, so rebuilding the JSON here would assume every issuer writes it the
-        # way we do -- and reject every disclosure from one that does not.
-        digest = _b64(hashlib.sha256(value.encode("ascii")).digest())
-        if digest not in wanted:
+    used = set()
+    claims = _walk(payload, available, used)
+
+    for digest, parsed in available.items():
+        if digest not in used:
+            name = parsed[1] if len(parsed) == 3 else "(array element)"
             raise errors.UNVOUCHED_DISCLOSURE(claim=name)
-        claims[name] = disclosed
 
     return claims
+
+
+def _walk(node, available, used):
+    """Resolve one node, pulling in whatever its own ``_sd`` and ``...`` markers vouch for."""
+    if isinstance(node, dict):
+        resolved = {}
+        for key, value in node.items():
+            if key in (DIGEST_KEY, DIGEST_ALG_KEY):
+                continue
+            resolved[key] = _walk(value, available, used)
+
+        for digest in node.get(DIGEST_KEY) or ():
+            parsed = available.get(digest)
+            if parsed is None:
+                # A digest with no disclosure is the ordinary case: that claim was withheld.
+                continue
+            if len(parsed) != 3:
+                raise errors.MALFORMED_DISCLOSURE(
+                    cause="an object digest resolved to an array-element disclosure"
+                )
+            used.add(digest)
+            _, name, value = parsed
+            resolved[name] = _walk(value, available, used)
+        return resolved
+
+    if isinstance(node, list):
+        out = []
+        for item in node:
+            if isinstance(item, dict) and set(item) == {ARRAY_ELEMENT_KEY}:
+                parsed = available.get(item[ARRAY_ELEMENT_KEY])
+                if parsed is None:
+                    continue  # withheld element
+                if len(parsed) != 2:
+                    raise errors.MALFORMED_DISCLOSURE(
+                        cause="an array digest resolved to an object disclosure"
+                    )
+                used.add(item[ARRAY_ELEMENT_KEY])
+                out.append(_walk(parsed[1], available, used))
+            else:
+                out.append(_walk(item, available, used))
+        return out
+
+    return node

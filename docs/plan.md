@@ -194,6 +194,17 @@ against the network, or the coverage gate will be met by paths nobody exercised.
 *Success:* verify a real third-party test vector; reject tampered, expired and wrong-issuer
 variants by name.
 
+*Done, 2026-08-28, and the vector earned its place immediately.* `tests/vectors/` holds an EHIC
+attestation from the European Commission's own reference issuer, obtained through an OpenID4VCI
+pre-authorized-code flow at `issuer.eudiw.dev`. It was refused on arrival: the credential uses
+**recursive disclosures**, where a disclosed value carries its own `_sd` array and vouches for
+further disclosures the outer payload never names. RFC 9901 allows that and the verifier only read
+the top level, so a credential from the EU's own issuer looked like a forgery. Every synthetic
+fixture had agreed with us because we wrote both sides.
+
+It also confirmed three choices independently: `typ` is `dc+sd-jwt`, the signature is `ES256`, and
+the chain rides in `x5c` — for an EAA, exactly as §2 argued from the legal text.
+
 ---
 
 ## Sequencing rationale

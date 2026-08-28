@@ -422,3 +422,115 @@ def test_a_ca_that_declares_key_cert_sign_may_certify(foreign_issuer):
               .sign(key, hashes.SHA256()))
 
     _demand_may_certify(proper, signed=foreign_issuer.leaf)  # no refusal is the assertion
+
+
+# --- recursive and array disclosures (RFC 9901), found by the real EU vector ---
+
+def _sign_payload(issuer, payload, disclosures):
+    """Sign an arbitrary payload as this issuer, so a shape can be tested that no minter emits."""
+    import json
+
+    from joserfc import jws
+    from joserfc.jwk import ECKey
+    from cryptography.hazmat.primitives import serialization
+
+    from arf_interop.certs import x5c_values, x5t_s256
+    from arf_interop.registry import registry
+
+    key = ECKey.import_key(issuer.leaf_key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption()))
+    signed = jws.serialize_compact(
+        {"alg": "ES256", "typ": "dc+sd-jwt",
+         "x5c": x5c_values([issuer.leaf, issuer.anchor]),
+         "x5t#S256": x5t_s256(issuer.leaf)},
+        json.dumps(payload, separators=(",", ":")).encode(), key, registry=registry())
+    return "~".join([signed, *disclosures, ""])
+
+
+def _disclosure(*parts):
+    import base64
+    import hashlib
+    import json
+
+    encoded = base64.urlsafe_b64encode(
+        json.dumps(list(parts), separators=(",", ":")).encode()).rstrip(b"=").decode()
+    digest = base64.urlsafe_b64encode(
+        hashlib.sha256(encoded.encode()).digest()).rstrip(b"=").decode()
+    return encoded, digest
+
+
+def _base_claims(**extra):
+    return {"vct": "urn:example:age", "iss": "https://issuer.test",
+            "iat": int(ISSUED.timestamp()), "exp": int(ISSUED.timestamp()) + 3600,
+            "_sd_alg": "sha-256", **extra}
+
+
+def test_a_withheld_array_element_resolves_to_nothing(foreign_issuer):
+    """``{"...": digest}`` with no matching disclosure is an element the holder did not reveal.
+
+    The array keeps its other members and simply loses that one, which is what selective
+    disclosure over a list means.
+    """
+    shown, shown_digest = _disclosure("0ABsalt1", "visible")
+    payload = _base_claims(nationalities=["FC", {"...": shown_digest},
+                                          {"...": "AAAAnosuchdisclosureAAAAAAAAAAAAAAAAAAAAAAA"}])
+    token = _sign_payload(foreign_issuer, payload, [shown])
+
+    verdict = verify_eaa(token=token, anchors=[foreign_issuer.anchor], now=SOON)
+    assert verdict.claims["nationalities"] == ["FC", "visible"]
+
+
+def test_a_disclosure_that_is_not_a_two_or_three_element_array_is_refused(
+        foreign_issuer, raises_code):
+    """RFC 9901 defines exactly two shapes. Anything else is not a disclosure."""
+    encoded, digest = _disclosure("0ABsalt", "name", "value", "surplus")
+    token = _sign_payload(foreign_issuer, _base_claims(_sd=[digest]), [encoded])
+
+    with raises_code(errors.MALFORMED_DISCLOSURE):
+        verify_eaa(token=token, anchors=[foreign_issuer.anchor], now=SOON)
+
+
+def test_an_object_digest_naming_an_array_element_disclosure_is_refused(
+        foreign_issuer, raises_code):
+    """A digest in ``_sd`` promises a named claim; a two-element disclosure has no name.
+
+    Accepting the mismatch would mean guessing what the claim was called.
+    """
+    encoded, digest = _disclosure("0ABsalt", "a bare value")
+    token = _sign_payload(foreign_issuer, _base_claims(_sd=[digest]), [encoded])
+
+    with raises_code(errors.MALFORMED_DISCLOSURE):
+        verify_eaa(token=token, anchors=[foreign_issuer.anchor], now=SOON)
+
+
+def test_an_array_marker_naming_a_named_disclosure_is_refused(foreign_issuer, raises_code):
+    """And the mirror of it: an array slot has no name to give a three-element disclosure."""
+    encoded, digest = _disclosure("0ABsalt", "name", "value")
+    payload = _base_claims(nationalities=[{"...": digest}])
+    token = _sign_payload(foreign_issuer, payload, [encoded])
+
+    with raises_code(errors.MALFORMED_DISCLOSURE):
+        verify_eaa(token=token, anchors=[foreign_issuer.anchor], now=SOON)
+
+
+def test_a_withheld_claim_is_simply_absent(foreign_issuer):
+    """**The ordinary case of selective disclosure, and it had no row until now.**
+
+    A digest in ``_sd`` with no accompanying disclosure is a claim the holder chose not to reveal.
+    It is not an error and not a forgery: the issuer signed a commitment to a value nobody is being
+    shown. The claim is absent from the result, and everything the holder did reveal comes through
+    beside it.
+
+    This is what a real presentation looks like -- an issuer signs eight claims, a holder forwards
+    two -- so a verifier that mishandled it would fail on nearly every credential it ever saw.
+    """
+    shown, shown_digest = _disclosure("0ABsalt1", "age_over_21", True)
+    _, withheld_digest = _disclosure("0ABsalt2", "date_of_birth", "1980-01-01")
+
+    payload = _base_claims(_sd=sorted([shown_digest, withheld_digest]))
+    token = _sign_payload(foreign_issuer, payload, [shown])
+
+    verdict = verify_eaa(token=token, anchors=[foreign_issuer.anchor], now=SOON)
+    assert verdict.claims["age_over_21"] is True
+    assert "date_of_birth" not in verdict.claims
