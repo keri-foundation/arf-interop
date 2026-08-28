@@ -1,6 +1,7 @@
 """Fixtures the suite shares."""
 
 import datetime
+import json
 
 import pytest
 from cryptography import x509
@@ -272,3 +273,84 @@ def ed25519_issuer():
 
     return _Issuer(common_name="Ed25519 CA", issuer_url="https://ed.test",
                    ca_key=ed25519.Ed25519PrivateKey.generate())
+
+
+# --- the end-to-end pipeline (M1) ---
+
+def _schema_raw() -> bytes:
+    """A self-addressing schema, built with keripy's own Schemer so $id carries its SAID.
+
+    heti refuses a schema that does not name itself, which is why this cannot be a hand-written
+    JSON blob -- the same construction heti's own suite uses.
+    """
+    from keri.core import scheming
+
+    return scheming.Schemer(sed={
+        "$id": "",
+        "title": "arf-interop test credential",
+        "type": "object",
+        "properties": {
+            "a": {
+                "type": "object",
+                "properties": {"name": {"type": "string"}},
+                "required": ["name"],
+            },
+        },
+        "required": ["a"],
+    }).raw
+
+
+SCHEMA_RAW = _schema_raw()
+
+
+class _IssuedCredential:
+    def __init__(self, *, acdc, tel, said):
+        self.acdc = acdc
+        self.tel = tel
+        self.said = said
+
+
+@pytest.fixture
+async def issued_credential(lockbox):
+    """A real ACDC, issued and witnessed by heti, with its registry chain."""
+    issuer = await lockbox.mint(witnesses=(), toad=0)
+    holder = await lockbox.mint(witnesses=(), toad=0)
+    schema = lockbox.learn_schema(raw=SCHEMA_RAW)
+    reg = await issuer.create_registry()
+    issuance = await reg.issue(schema=schema, attributes={"name": "Zork"}, issuee=holder.aid)
+
+    from keri.core import serdering
+
+    said = serdering.SerderACDC(raw=_strip_genus(issuance.acdc)).said
+    return _IssuedCredential(acdc=issuance.acdc, tel=issuance.chain, said=said)
+
+
+def _strip_genus(pinned: bytes) -> bytes:
+    marker = pinned.find(b'{"v":"ACDC')
+    return pinned[marker:] if marker >= 0 else pinned
+
+
+class _Bridge:
+    """The bridging party: a lockbox that verifies, and a KERI-governed signer that mints."""
+
+    def __init__(self, *, lockbox, facet, cert, anchor):
+        self.lockbox = lockbox
+        self.facet = facet
+        self.cert = cert
+        self.anchor = anchor
+
+
+@pytest.fixture
+async def bridge(lockbox, test_ca):
+    """A bridging party whose signing certificate is governed by its own KEL (M4)."""
+    from arf_interop.governance import anchor_certificate, certificate_over_facet
+    from heti.anchored.produce import Algorithm
+
+    facet = await lockbox.mint(witnesses=(), toad=0, algorithm=Algorithm.P256)
+    cert = certificate_over_facet(
+        facet=facet, ca=test_ca,
+        not_before=datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc),
+        not_after=datetime.datetime(2027, 1, 1, tzinfo=datetime.timezone.utc),
+    )
+    await anchor_certificate(facet=facet, cert=cert)
+    return _Bridge(lockbox=lockbox, facet=facet, cert=cert, anchor=test_ca[0])

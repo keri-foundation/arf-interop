@@ -71,14 +71,22 @@ def sign_sd_jwt(*, disclosures, claims: dict, key, header: dict | None = None) -
 
     ``header`` adds to the protected header rather than replacing it, so a caller supplies ``x5c``
     and its kin without having to restate ``alg`` and ``typ``.
+
+    ``key`` is either a joserfc key or anything that can sign a JWS itself — a ``KeriSigner``,
+    whose private half lives in a heti lockbox and is never handed over. Duck-typed on
+    ``sign_compact`` rather than checked by class, so the seam stays open to a hardware signer or
+    a remote one without this module learning about either.
     """
     protected = {"alg": "ES256", "typ": TYP}
     protected.update(header or {})
 
     payload = assemble(disclosures=disclosures, claims=claims)
-    issuer_jwt = jws.serialize_compact(
-        protected, _json_bytes(payload), key, registry=registry()
-    )
+    if hasattr(key, "sign_compact"):
+        issuer_jwt = key.sign_compact(protected, _json_bytes(payload))
+    else:
+        issuer_jwt = jws.serialize_compact(
+            protected, _json_bytes(payload), key, registry=registry()
+        )
     return serialize(issuer_jwt=issuer_jwt, disclosures=disclosures)
 
 

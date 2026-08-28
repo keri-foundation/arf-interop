@@ -1,6 +1,14 @@
 # The build plan: from a SEDI ACDC to an SD-JWT VC a European verifier accepts
 
-*Written 2026-08-28. The legal ground under this is
+*Written 2026-08-28; milestone status updated the same day, when all five landed.*
+
+*Status: M1-M5 are built, at 82 tests and 100% branch coverage. What each milestone actually
+required, and where it differed from this plan, is recorded in the commit for it. Two things
+remain open and are named in "What this plan does not cover" and in the ticks: the SEDI aggregate
+fixture waits on heti verifying `Ilks.acg`, and trust-anchor sourcing from an EU list is scoped
+but unbuilt.*
+
+*Originally written 2026-08-28. The legal ground under this is
 [`bakobo/interop docs/eidas-arf-interop-story-2026-08-27.md`](../../interop/docs/eidas-arf-interop-story-2026-08-27.md);
 the repo's own reasoning is in [`this.i`](../this.i). This file is the sequence, the oracles, and
 what counts as done.*
@@ -206,3 +214,49 @@ Anything that talks to a certified EUDI Wallet Unit, in either direction. That n
 relying party or attestation provider, an access certificate and a registration certificate, and
 all three need an establishment in a Member State — which is the separate subsidiary initiative,
 not this repo. See the interop memo §1 and §2.2.
+
+---
+
+## What was learned building it
+
+Recorded here because a plan that does not say where it was wrong is worth less on the second
+reading than on the first.
+
+**M4's certificate cannot be self-signed, and that turned out to be the right shape.** heti never
+surrenders a private key, so `CertificateBuilder.sign` cannot be handed one. The certificate is
+therefore issued by an authority *over* the AID's key rather than by the key itself — which is
+what a chain wants anyway. The governance property comes from the subject key plus the KEL anchor,
+so it does not depend on who the authority is, and whether that authority is itself a delegated
+AID stays an open question rather than a blocker.
+
+**A KERI digest seal carries a `Diger`, not a hex string.** heti refuses anything else, correctly:
+a seal whose `d` is not self-describing leaves a later reader unable to tell what produced it.
+
+**heti's `events()` reports a seal count, not the seals.** Right for a screen, not enough for an
+audit root — a log whose entries cannot be read is not one. The anchor search parses the stream
+`kel()` exports rather than reaching into heti's store.
+
+**The two ACDC shapes disclose differently, and the aggregate is the better one.** An aggregate
+carries a nonce per blinded block, so a disclosure's digest can be a function of something the
+issuer already committed to. An attribute block has one nonce for the whole block, so the mint
+generates salts and that binding is lost. This is a second, independent reason to want `Ilks.acg`
+support beyond the SEDI fixture (ticks `5uf2`, `7o46`).
+
+**joserfc's 512-byte header ceiling is not theoretical.** One certificate lands at 505 bytes and
+two at 916, which is why nothing caught it until a chain appeared.
+
+## What is deliberately absent
+
+**Revocation checking.** No CRL, no OCSP, no status list. The verifier's module docstring says so
+at the top. Our own derivatives are short-lived by construction, which makes the gap survivable
+for what we mint and does nothing for what we consume.
+
+**Key binding.** A presentation carrying a KB-JWT is refused rather than ignored, because
+accepting one whose holder proof was never checked is worse than not supporting the flow.
+
+**Trust-anchor sourcing.** Anchors are injected. TS 119 612 now carries only QEAA providers, and
+the TS 119 602 LoTE that carries everything else has no Python implementation (tick `4c56`).
+
+**Path validation beyond the basics.** Issuer signatures, validity windows and anchor membership
+are checked; name constraints, key usage and path length are not. `pyhanko-certvalidator` is the
+maintained Python option behind the same interface when that matters.
