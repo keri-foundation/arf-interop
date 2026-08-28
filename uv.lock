@@ -31,6 +31,7 @@ name = "arf-interop"
 version = "0.0.0"
 source = { editable = "." }
 dependencies = [
+    { name = "bakobo-errors" },
     { name = "cryptography" },
     { name = "heti" },
     { name = "joserfc" },
@@ -47,6 +48,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "bakobo-errors", git = "https://github.com/bakobo/errors?rev=cec417292463a6a4b9ff5485d2d01fb0eead100c" },
     { name = "cryptography", specifier = ">=50" },
     { name = "heti", git = "ssh://git@github.com/bakobo/heti?rev=744ce08273aee1c97f23ed7732320ff2d65f7f95" },
     { name = "joserfc", specifier = ">=1.7.4" },

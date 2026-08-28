@@ -18,6 +18,7 @@ import datetime
 
 import pytest
 
+from arf_interop import errors
 from arf_interop.pipeline import derive_from_acdc
 from arf_interop.verify import verify_eaa
 
@@ -132,7 +133,8 @@ async def test_two_derivations_of_one_credential_differ(issued_credential, bridg
         assert verdict.claims["name"] == "Zork"
 
 
-async def test_a_compact_credential_has_nothing_to_disclose(issued_credential, bridge):
+async def test_a_compact_credential_has_nothing_to_disclose(issued_credential, bridge,
+                                                            raises_code):
     """An ACDC whose attribute section is a bare SAID carries no readable claims.
 
     Compaction is legitimate -- it is how an ACDC travels when the payload is withheld -- so this
@@ -151,5 +153,5 @@ async def test_a_compact_credential_has_nothing_to_disclose(issued_credential, b
     sad["a"] = "EBlockSaidStandingInForTheWithheldAttributes"
     compact = serdering.SerderACDC(sad=sad, makify=True).raw
 
-    with pytest.raises(ValueError, match="compact or absent"):
+    with raises_code(errors.COMPACT_ATTRIBUTES):
         _attributes(compact)

@@ -17,6 +17,8 @@ import json
 from base64 import urlsafe_b64encode
 from dataclasses import dataclass
 
+from . import errors
+
 # What a claim inside an ACDC aggregate block is called on the wire.
 #
 # The age thresholds take their ISO mDL element names, which is what an EU verifier's DCQL query
@@ -94,16 +96,10 @@ def disclosures_from_aggregate(aggregate) -> tuple[Disclosure, ...]:
             continue  # a bare SAID: this block was withheld, so there is nothing to disclose
         claims = [key for key in entry if key not in _STRUCTURAL]
         if len(claims) != 1:
-            raise ValueError(
-                f"an aggregate block must carry exactly one claim, but this one carries "
-                f"{len(claims)}: {sorted(claims)}"
-            )
+            raise errors.BLOCK_CLAIM_COUNT(count=len(claims), claims=sorted(claims))
         claim = claims[0]
         if claim not in CLAIM_NAMES:
-            raise ValueError(
-                f"no wire name is defined for the claim {claim!r}. Add it to CLAIM_NAMES — "
-                f"guessing a spelling would put a claim on the wire that nobody chose."
-            )
+            raise errors.UNNAMED_CLAIM(claim=claim)
         found.append(
             Disclosure(salt=entry["u"], name=CLAIM_NAMES[claim], value=entry[claim])
         )

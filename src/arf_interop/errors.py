@@ -1,0 +1,230 @@
+"""This repo's error registry.
+
+The grammar is Bakobo's: ``<sorter>.<descriptor>[.<sub>].<disposition>``, lower kebab-case, growing
+more specific left to right, with retryability in the trailing token so a caller can prefix-match a
+whole branch. Codes classify by what the *obstacle* was rather than by which module raised it, and
+recipients match by prefix — a handler written against ``e.proof.`` keeps handling leaves minted
+after it. Full standard: ``dev/standards/error-codes.md``.
+
+Everything here is ``.f``. Nothing this repo refuses becomes true by trying again: a token whose
+signature does not verify will not verify on a retry, and a certificate outside its validity window
+does not come back inside it.
+
+Two branches carry most of the weight, and the split between them is the useful one for a caller.
+``e.input.`` means the artifact was malformed — it never got as far as being judged. ``e.proof.``
+means it was well-formed and the judgment went against it. A relying party usually wants to log the
+first and act on the second.
+"""
+
+from __future__ import annotations
+
+from bakobo.errors import BakoboError, ErrorCode
+
+__all__ = ["BakoboError"]
+
+# --- reading an ACDC's claims out ---
+
+BLOCK_CLAIM_COUNT = ErrorCode(
+    "e.input.format.disclosure.claims.f",
+    "An aggregate block has to carry exactly one claim, and this one does not.",
+    detail="This aggregate block carries {count} claims ({claims}), and a disclosure is one "
+           "salted claim.",
+    args=("count", "claims"),
+    hint="Two claims in one block would make the disclosure ambiguous and its digest meaningless: "
+         "a verifier could not tell which claim the digest vouches for.",
+)
+
+UNNAMED_CLAIM = ErrorCode(
+    "e.input.format.disclosure.claim.unnamed.f",
+    "I have no wire name for that claim, so I will not put it on the wire.",
+    detail="No wire name is defined for the claim {claim}.",
+    args=("claim",),
+    hint="Add it to CLAIM_NAMES. Deriving a spelling would send a verifier a claim whose name "
+         "nobody chose, and it would arrive looking designed.",
+)
+
+COMPACT_ATTRIBUTES = ErrorCode(
+    "e.input.format.acdc.compact.f",
+    "That credential's attributes are withheld, so there is nothing to derive from.",
+    hint="Compaction is legitimate — it is how an ACDC travels when the payload is not being "
+         "shown — but a derivative needs the expanded form.",
+)
+
+# --- building an attestation ---
+
+RESERVED_CLAIM = ErrorCode(
+    "e.input.format.claims.reserved.f",
+    "That claim is computed from the disclosures and cannot be supplied.",
+    detail="{claim} is computed from the disclosures and cannot be supplied as a claim.",
+    args=("claim",),
+    hint="Supplying it would either be overwritten silently or corrupt the digest bookkeeping, "
+         "and neither is a thing to let a caller do by accident.",
+)
+
+NAIVE_TIME = ErrorCode(
+    "e.input.format.time.naive.f",
+    "That timestamp carries no timezone, so I cannot tell what moment it names.",
+    detail="{field} has no tzinfo. A naive datetime means local time, and the machine's offset "
+           "would silently move every timestamp derived from it.",
+    args=("field",),
+    hint="Pass an aware datetime — datetime.now(datetime.UTC), or your own zone.",
+)
+
+LIFETIME_OUT_OF_RANGE = ErrorCode(
+    "e.input.range.lifetime.f",
+    "That lifetime is outside what a short-lived derivative may have.",
+    detail="A lifetime of {lifetime} is outside the permitted range: it must be positive and no "
+           "more than {ceiling}.",
+    args=("lifetime", "ceiling"),
+    hint="A derivative is short-lived because that is what stands in for revocation. Anything "
+         "longer needs a status list and a decision nobody has made.",
+)
+
+WRONG_CURVE = ErrorCode(
+    "e.input.format.facet.curve.f",
+    "That identifier signs with an algorithm no European verifier will accept.",
+    detail="The facet {aid} signs with {code}, and this needs P-256.",
+    args=("aid", "code"),
+    hint="Mint it with algorithm=Algorithm.P256. EdDSA is absent from the ECCG Agreed "
+         "Cryptographic Mechanisms v2.0, which ARF v3.0.0 OIA_03 binds every EU actor to.",
+)
+
+# --- the door: what arrives from a stranger ---
+
+OVERSIZE_TOKEN = ErrorCode(
+    "e.input.format.attestation.oversize.f",
+    "That attestation is larger than anything I will read.",
+    detail="The presentation is {size} bytes and the bound is {bound}.",
+    args=("size", "bound"),
+    hint="This is a flood guard rather than an opinion about how long a credential should be. It "
+         "sits well above any real attestation, and its job is to stop an unbounded read.",
+)
+
+MALFORMED_FRAMING = ErrorCode(
+    "e.input.format.attestation.framing.f",
+    "That is not an SD-JWT: nothing separates the signed part from its disclosures.",
+    hint="An SD-JWT is <JWT>~<disclosure>~...~ — the tildes are the framing, and a bare JWS "
+         "read as one would skip disclosure checking entirely.",
+)
+
+MALFORMED_HEADER = ErrorCode(
+    "e.input.format.attestation.header.f",
+    "The protected header does not parse, so I cannot tell what signed this.",
+    detail="The protected header does not parse: {cause}.",
+    args=("cause",),
+)
+
+NO_CHAIN = ErrorCode(
+    "e.input.format.attestation.chain.missing.f",
+    "The header carries no certificate chain, so there is nothing to check the signature against.",
+    hint="HAIP 1.0 §6.1.1 profiles x5c with the chain inline for exactly this reason. Guessing at "
+         "an issuer key is not an option a verifier has.",
+)
+
+MALFORMED_CHAIN = ErrorCode(
+    "e.input.format.attestation.chain.der.f",
+    "An entry in the certificate chain is not a certificate.",
+    detail="An x5c entry does not read as a DER certificate: {cause}.",
+    args=("cause",),
+    hint="x5c is standard base64 over DER, per RFC 7515 §4.1.6 — not base64url, which is what "
+         "x5t#S256 uses.",
+)
+
+MALFORMED_DISCLOSURE = ErrorCode(
+    "e.input.format.attestation.disclosure.f",
+    "A disclosure does not read as a [salt, name, value] array.",
+    detail="A disclosure does not decode to a [salt, name, value] array: {cause}.",
+    args=("cause",),
+)
+
+# --- the judgments ---
+
+BAD_SIGNATURE = ErrorCode(
+    "e.proof.attestation.sig.f",
+    "The issuer signature does not verify under the certificate the token names.",
+    detail="The issuer signature does not verify under the certificate in x5c: {cause}.",
+    args=("cause",),
+)
+
+EXPIRED = ErrorCode(
+    "e.proof.attestation.expired.f",
+    "That attestation has expired.",
+    detail="The attestation expired at {expiry}, and it was checked at {checked}.",
+    args=("expiry", "checked"),
+    hint="A short lifetime is what stands in for a status list, so honouring it is not optional.",
+)
+
+PREMATURE = ErrorCode(
+    "e.proof.attestation.premature.f",
+    "That attestation says it was issued in the future.",
+    detail="The attestation says it was issued at {issued}, which is after {checked}.",
+    args=("issued", "checked"),
+    hint="Usually a clock disagreement rather than an attack, and worth naming either way.",
+)
+
+BROKEN_CHAIN = ErrorCode(
+    "e.proof.chain.link.f",
+    "A certificate in the chain was not signed by the one above it.",
+    detail="{subject} is not signed by {issuer}, so the chain does not hold.",
+    args=("subject", "issuer"),
+    hint="The names line up and only the signature says otherwise, which is why each link is "
+         "checked rather than trusted by name.",
+)
+
+NO_ANCHOR = ErrorCode(
+    "e.proof.chain.anchor.f",
+    "The chain does not reach a trust anchor this caller supplied.",
+    detail="The chain ends at {subject}, issued by {issuer}, which is not among the trust "
+           "anchors given.",
+    args=("subject", "issuer"),
+    hint="The certificate may be perfectly good. Nobody you trust vouches for it.",
+)
+
+LAPSED_CERTIFICATE = ErrorCode(
+    "e.proof.chain.expired.f",
+    "A certificate in the chain is outside its validity window.",
+    detail="{subject} is valid from {start} to {end}, and this was checked at {checked}.",
+    args=("subject", "start", "end", "checked"),
+)
+
+THUMBPRINT_MISMATCH = ErrorCode(
+    "e.proof.thumbprint.f",
+    "The header names one certificate and carries another.",
+    hint="x5t#S256 is redundant with x5c right up until they disagree, and a disagreement means "
+         "the header was assembled from two different certificates.",
+)
+
+UNVOUCHED_DISCLOSURE = ErrorCode(
+    "e.proof.disclosure.unvouched.f",
+    "A disclosure matches no digest in the signed payload.",
+    detail="The disclosure for {claim} matches no digest in the signed payload, so it was "
+           "appended by somebody other than the issuer.",
+    args=("claim",),
+    hint="The ~ separator is not covered by the signature, so anyone can append a disclosure. "
+         "Matching a digest is the whole of what makes selective disclosure mean anything.",
+)
+
+UNCERTIFIED_KEY = ErrorCode(
+    "e.proof.key.uncertified.f",
+    "That certificate does not certify this identifier's current signing key.",
+    detail="The certificate does not certify {aid}'s current signing key.",
+    args=("aid",),
+    hint="Either it was issued over a different identifier, or this AID has rotated since — in "
+         "which case the certificate is stale by construction and wants reissuing.",
+)
+
+# --- what is deferred, refused by name rather than skipped ---
+
+KEY_BINDING_DEFERRED = ErrorCode(
+    "e.feature.unsupported.keybinding.f",
+    "That presentation carries a key-binding JWT, which I do not check yet.",
+    hint="Ignoring it would accept a presentation whose holder proof was never checked, which is "
+         "worse than not supporting the flow. A token with no key binding ends in a trailing ~.",
+)
+
+UNKNOWN_DIGEST = ErrorCode(
+    "e.feature.unsupported.digest.f",
+    "That payload asks for a digest algorithm I do not implement.",
+    detail="The payload names digest algorithm {alg}, and sha-256 is the only one I recompute.",
+    args=("alg",),
+)

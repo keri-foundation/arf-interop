@@ -1,5 +1,7 @@
 # arf-interop
 
+[![CI](https://github.com/bakobo/arf-interop/actions/workflows/ci.yml/badge.svg)](https://github.com/bakobo/arf-interop/actions/workflows/ci.yml)
+
 Mint EU-consumable derivatives from KERI/ACDC evidence, and verify them coming back.
 
 Given an ACDC that has been verified KERI-natively, this produces a short-lived **SD-JWT VC** a

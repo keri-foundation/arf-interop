@@ -14,6 +14,7 @@ import json
 
 import pytest
 
+from arf_interop import errors
 from arf_interop.disclosures import Disclosure, disclosures_from_aggregate
 
 # One SEDI age credential, shaped as bakobo/schema sedi-age/example.json is: an AGID at index 0,
@@ -85,21 +86,21 @@ def test_the_issuee_and_as_of_blocks_keep_meaningful_names():
     assert found["as_of"] == "2026-07-14"
 
 
-def test_a_block_whose_claim_has_no_mapping_is_refused_rather_than_guessed():
+def test_a_block_whose_claim_has_no_mapping_is_refused_rather_than_guessed(raises_code):
     """An unmapped claim means the schema moved and this module has not caught up.
 
     Passing it through under some derived name would put a claim on the wire that nobody chose the
     spelling of, and a verifier would receive it as though it were designed. Fail closed.
     """
     unknown = [AGGREGATE[0], {"d": "EXxxxx", "u": "0ABnonce", "shoeSize": 44}]
-    with pytest.raises(ValueError, match="shoeSize"):
+    with raises_code(errors.UNNAMED_CLAIM):
         disclosures_from_aggregate(unknown)
 
 
-def test_a_block_carrying_two_claims_is_refused():
+def test_a_block_carrying_two_claims_is_refused(raises_code):
     """One block, one claim. Two would make the mapping ambiguous and the digest meaningless."""
     doubled = [AGGREGATE[0], {"d": "EXxxxx", "u": "0ABnonce", "ageOver13": True, "ageOver21": True}]
-    with pytest.raises(ValueError, match="one claim"):
+    with raises_code(errors.BLOCK_CLAIM_COUNT):
         disclosures_from_aggregate(doubled)
 
 

@@ -26,6 +26,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
 from joserfc import jws
 from joserfc.jwk import ECKey
 
+from . import errors
 from .certs import x5t_s256
 from .disclosures import Disclosure
 from .registry import registry
@@ -35,8 +36,14 @@ DIGEST_ALG_KEY = "_sd_alg"
 SEPARATOR = "~"
 
 
-class VerificationError(Exception):
-    """A token that did not survive checking, with the reason it failed."""
+MAX_TOKEN_BYTES = 262144
+"""The door. Nothing crosses this boundary unbounded.
+
+A presentation arrives from a stranger, so its size is the first thing checked -- size, then
+shape, then meaning, each only trustworthy if the one before it ran. The bound is a flood guard
+rather than an opinion about credential length: it sits far above any real attestation, including
+one carrying a long chain, and exists so a hostile input cannot make us allocate without limit.
+"""
 
 
 @dataclass(frozen=True)
@@ -62,6 +69,7 @@ def verify_eaa(*, token: str, anchors, now: datetime.datetime) -> Verdict:
     read from the clock so a caller can verify against the moment a transaction happened, and so
     these checks are testable without waiting.
     """
+    _demand_bounded(token)
     issuer_jwt, disclosures = _split(token)
     header = _header(issuer_jwt)
     chain = _chain(header)
@@ -73,18 +81,18 @@ def verify_eaa(*, token: str, anchors, now: datetime.datetime) -> Verdict:
     return Verdict(claims=claims, issuer=claims.get("iss"), certificate=chain[0])
 
 
+def _demand_bounded(token: str) -> None:
+    size = len(token.encode("utf-8"))
+    if size > MAX_TOKEN_BYTES:
+        raise errors.OVERSIZE_TOKEN(size=size, bound=MAX_TOKEN_BYTES)
+
+
 def _split(token: str):
     parts = token.split(SEPARATOR)
     if len(parts) < 2:
-        raise VerificationError(
-            "this is not an SD-JWT: there is no ~ separator, so nothing distinguishes the "
-            "issuer-signed JWT from its disclosures"
-        )
+        raise errors.MALFORMED_FRAMING()
     if parts[-1] != "":
-        raise VerificationError(
-            "the presentation ends in a key-binding JWT, which this does not check yet; a token "
-            "with no key binding ends in a trailing ~"
-        )
+        raise errors.KEY_BINDING_DEFERRED()
     return parts[0], parts[1:-1]
 
 
@@ -92,7 +100,7 @@ def _header(issuer_jwt: str) -> dict:
     try:
         return json.loads(_b64decode(issuer_jwt.split(".")[0]))
     except Exception as failure:
-        raise VerificationError(f"the protected header does not parse: {failure}") from failure
+        raise errors.MALFORMED_HEADER(cause=failure) from failure
 
 
 def _chain(header: dict) -> list[x509.Certificate]:
@@ -100,15 +108,12 @@ def _chain(header: dict) -> list[x509.Certificate]:
 
     values = header.get("x5c")
     if not values:
-        raise VerificationError(
-            "the header carries no x5c, so there is no certificate to check the signature "
-            "against. HAIP profiles x5c with the chain inline for exactly this reason."
-        )
+        raise errors.NO_CHAIN()
     try:
         # Standard base64 here, not base64url: RFC 7515 section 4.1.6 says so explicitly.
         return [x509.load_der_x509_certificate(b64decode(value)) for value in values]
     except Exception as failure:
-        raise VerificationError(f"an x5c entry is not a DER certificate: {failure}") from failure
+        raise errors.MALFORMED_CHAIN(cause=failure) from failure
 
 
 def _check_thumbprint(header: dict, leaf: x509.Certificate) -> None:
@@ -119,10 +124,7 @@ def _check_thumbprint(header: dict, leaf: x509.Certificate) -> None:
     """
     stated = header.get("x5t#S256")
     if stated is not None and stated != x5t_s256(leaf):
-        raise VerificationError(
-            "the x5t#S256 thumbprint does not match the first certificate in x5c; the header "
-            "names one certificate and carries another"
-        )
+        raise errors.THUMBPRINT_MISMATCH()
 
 
 def _check_chain(chain, *, anchors, now: datetime.datetime) -> None:
@@ -135,20 +137,17 @@ def _check_chain(chain, *, anchors, now: datetime.datetime) -> None:
     """
     for cert in chain:
         if not (cert.not_valid_before_utc <= now <= cert.not_valid_after_utc):
-            raise VerificationError(
-                f"a certificate in the chain is outside its validity window: "
-                f"{cert.subject.rfc4514_string()} is good from {cert.not_valid_before_utc} to "
-                f"{cert.not_valid_after_utc}, and this was checked at {now}"
+            raise errors.LAPSED_CERTIFICATE(
+                subject=cert.subject.rfc4514_string(), start=cert.not_valid_before_utc,
+                end=cert.not_valid_after_utc, checked=now,
             )
 
     trusted = {anchor.subject.rfc4514_string(): anchor for anchor in anchors}
     for lower, upper in zip(chain, list(chain[1:]) + [None]):
         issuer = upper or trusted.get(lower.issuer.rfc4514_string())
         if issuer is None:
-            raise VerificationError(
-                f"the chain ends at {lower.subject.rfc4514_string()}, issued by "
-                f"{lower.issuer.rfc4514_string()}, which is not a trust anchor this caller "
-                f"supplied"
+            raise errors.NO_ANCHOR(
+                subject=lower.subject.rfc4514_string(), issuer=lower.issuer.rfc4514_string()
             )
         _check_issued_by(lower, issuer)
 
@@ -166,9 +165,8 @@ def _check_issued_by(cert: x509.Certificate, issuer: x509.Certificate) -> None:
             # Ed25519 and friends take no hash argument.
             key.verify(cert.signature, cert.tbs_certificate_bytes)
     except InvalidSignature as failure:
-        raise VerificationError(
-            f"{cert.subject.rfc4514_string()} is not signed by "
-            f"{issuer.subject.rfc4514_string()}, so the chain does not hold"
+        raise errors.BROKEN_CHAIN(
+            subject=cert.subject.rfc4514_string(), issuer=issuer.subject.rfc4514_string()
         ) from failure
 
 
@@ -181,9 +179,7 @@ def _check_signature(issuer_jwt: str, leaf: x509.Certificate) -> dict:
             issuer_jwt.encode("ascii"), ECKey.import_key(pem), registry=registry()
         )
     except Exception as failure:
-        raise VerificationError(
-            f"the issuer signature does not verify under the certificate in x5c: {failure}"
-        ) from failure
+        raise errors.BAD_SIGNATURE(cause=failure) from failure
     return json.loads(checked.payload)
 
 
@@ -191,15 +187,13 @@ def _check_times(payload: dict, *, now: datetime.datetime) -> None:
     moment = int(now.timestamp())
     expiry = payload.get("exp")
     if expiry is not None and moment >= expiry:
-        raise VerificationError(
-            f"the attestation expired at {datetime.datetime.fromtimestamp(expiry, datetime.UTC)}, "
-            f"and this was checked at {now}"
+        raise errors.EXPIRED(
+            expiry=datetime.datetime.fromtimestamp(expiry, datetime.UTC), checked=now
         )
     issued = payload.get("iat")
     if issued is not None and moment < issued:
-        raise VerificationError(
-            f"the attestation is not yet valid: it says it was issued at "
-            f"{datetime.datetime.fromtimestamp(issued, datetime.UTC)}, which is after {now}"
+        raise errors.PREMATURE(
+            issued=datetime.datetime.fromtimestamp(issued, datetime.UTC), checked=now
         )
 
 
@@ -213,10 +207,7 @@ def _resolve(payload: dict, encoded) -> dict:
     wanted = set(payload.get(DIGEST_KEY) or ())
     stated = payload.get(DIGEST_ALG_KEY, "sha-256")
     if stated != "sha-256":
-        raise VerificationError(
-            f"the payload asks for digest algorithm {stated!r}, and sha-256 is the only one "
-            f"this understands"
-        )
+        raise errors.UNKNOWN_DIGEST(alg=stated)
 
     claims = {key: value for key, value in payload.items()
               if key not in (DIGEST_KEY, DIGEST_ALG_KEY)}
@@ -225,16 +216,11 @@ def _resolve(payload: dict, encoded) -> dict:
         try:
             salt, name, disclosed = json.loads(_b64decode(value))
         except Exception as failure:
-            raise VerificationError(
-                f"a disclosure does not decode to a [salt, name, value] array: {failure}"
-            ) from failure
+            raise errors.MALFORMED_DISCLOSURE(cause=failure) from failure
 
         digest = Disclosure(salt=salt, name=name, value=disclosed).digest()
         if digest not in wanted:
-            raise VerificationError(
-                f"the disclosure for {name!r} matches no digest in the signed payload, so it was "
-                f"appended by somebody other than the issuer"
-            )
+            raise errors.UNVOUCHED_DISCLOSURE(claim=name)
         claims[name] = disclosed
 
     return claims

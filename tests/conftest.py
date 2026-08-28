@@ -47,6 +47,28 @@ def _certify(*, subject_key, subject_name, issuer_key, issuer_name, ca: bool,
 
 
 @pytest.fixture
+def raises_code():
+    """Assert on the error *code* rather than the class.
+
+    There is one exception type across Bakobo -- callers branch on the code, exactly or by prefix,
+    and never on the class -- so a test that asserted on the type would be asserting nothing.
+    """
+    import contextlib
+
+    from bakobo.errors import BakoboError
+
+    @contextlib.contextmanager
+    def expecting(code):
+        with pytest.raises(BakoboError) as caught:
+            yield caught
+        assert caught.value.code == code.code, (
+            f"expected {code.code}, got {caught.value.code}"
+        )
+
+    return expecting
+
+
+@pytest.fixture
 def es256_private():
     """A P-256 private key, which is the only curve the EU ecosystem leaves us (plan, M3)."""
     return ec.generate_private_key(ec.SECP256R1())

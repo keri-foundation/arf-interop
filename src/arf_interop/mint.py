@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from joserfc import jws
 
+from . import errors
 from .disclosures import Disclosure
 from .registry import registry
 
@@ -40,9 +41,7 @@ def assemble(*, disclosures, claims: dict) -> dict:
     """
     for reserved in _RESERVED:
         if reserved in claims:
-            raise ValueError(
-                f"{reserved} is computed from the disclosures and cannot be supplied as a claim"
-            )
+            raise errors.RESERVED_CLAIM(claim=reserved)
 
     payload = dict(claims)
     if disclosures:

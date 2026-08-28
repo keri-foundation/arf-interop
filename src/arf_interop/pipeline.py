@@ -18,6 +18,7 @@ from base64 import urlsafe_b64encode
 
 from keri.core import serdering
 
+from . import errors
 from .disclosures import Disclosure
 from .eaa import mint_eaa
 from .keri_signer import KeriSigner
@@ -105,8 +106,5 @@ def _attributes(acdc: bytes) -> dict:
     body = acdc[marker:] if marker >= 0 else acdc
     block = serdering.SerderACDC(raw=body).sad.get("a")
     if not isinstance(block, dict):
-        raise ValueError(
-            "this credential's attribute section is compact or absent, so there is nothing to "
-            "disclose. A derivative needs the expanded form."
-        )
+        raise errors.COMPACT_ATTRIBUTES()
     return block

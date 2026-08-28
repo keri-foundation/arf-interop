@@ -20,6 +20,8 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from joserfc.jwk import ECKey
 from keri.core import coring, indexing
 
+from . import errors
+
 # The CESR public-key code for secp256r1. heti names the algorithm; this module needs the wire
 # code, because it reads the key state rather than asking heti to translate.
 P256_KEY_CODE = "1AAJ"
@@ -43,10 +45,8 @@ class KeriSigner:
     def __init__(self, facet):
         keys = facet.key_state.keys
         if not keys or not keys[0].startswith(P256_KEY_CODE):
-            raise ValueError(
-                f"this signer needs a P-256 facet, and {facet.aid} signs with "
-                f"{keys[0][:4] if keys else 'no key'}. Mint it with algorithm=Algorithm.P256; "
-                f"EdDSA is not on the ECCG list the ARF binds EU actors to."
+            raise errors.WRONG_CURVE(
+                aid=facet.aid, code=keys[0][:4] if keys else "no key"
             )
         self._facet = facet
 

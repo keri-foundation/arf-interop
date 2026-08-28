@@ -25,6 +25,7 @@ from arf_interop.governance import (
     certificate_over_facet,
     check_governance,
 )
+from arf_interop import errors
 from arf_interop.keri_signer import KeriSigner
 
 ISSUED = datetime.datetime(2026, 8, 28, 12, 0, 0, tzinfo=datetime.timezone.utc)
@@ -45,11 +46,12 @@ async def test_the_certificate_subject_key_is_the_aids_current_key(p256_facet, t
     assert cert.public_key().public_numbers() == signer.public_key().public_numbers()
 
 
-async def test_a_certificate_over_another_key_is_refused(p256_facet, test_ca, other_facet):
+async def test_a_certificate_over_another_key_is_refused(p256_facet, test_ca, other_facet,
+                                                         raises_code):
     """The check has to be able to fail, or the property is decorative."""
     stranger = certificate_over_facet(facet=other_facet, ca=test_ca, not_before=ISSUED,
                                       not_after=ISSUED + datetime.timedelta(days=1))
-    with pytest.raises(ValueError, match="does not certify"):
+    with raises_code(errors.UNCERTIFIED_KEY):
         check_governance(facet=p256_facet, cert=stranger)
 
 
@@ -84,7 +86,7 @@ async def test_an_unanchored_certificate_is_reported_as_such(p256_facet, test_ca
 
 # --- M4-3: rotation is the whole point ---
 
-async def test_rotating_the_aid_ends_the_certificates_governance(p256_facet, test_ca):
+async def test_rotating_the_aid_ends_the_certificates_governance(p256_facet, test_ca, raises_code):
     """**The row this milestone exists for.**
 
     A signer whose algorithm or key can change under a certificate that stays valid is what makes
@@ -98,7 +100,7 @@ async def test_rotating_the_aid_ends_the_certificates_governance(p256_facet, tes
 
     await p256_facet.rotate()
 
-    with pytest.raises(ValueError, match="does not certify"):
+    with raises_code(errors.UNCERTIFIED_KEY):
         check_governance(facet=p256_facet, cert=cert)
 
 
@@ -178,14 +180,14 @@ async def test_a_tampered_payload_does_not_verify(p256_facet, test_ca):
                                 registry=registry())
 
 
-async def test_the_signer_refuses_a_facet_on_the_wrong_curve(ed25519_facet):
+async def test_the_signer_refuses_a_facet_on_the_wrong_curve(ed25519_facet, raises_code):
     """An Ed25519 facet cannot sign ES256, and the refusal belongs at construction.
 
     Discovering it at signing time would mean a token half-built. ARF OIA_03 is why this case
     exists at all: EdDSA is not on the ECCG list, so an Ed25519 facet is unusable here however
     well it works elsewhere in the estate.
     """
-    with pytest.raises(ValueError, match="P-256"):
+    with raises_code(errors.WRONG_CURVE):
         KeriSigner(ed25519_facet)
 
 

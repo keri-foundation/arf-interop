@@ -13,6 +13,7 @@ from base64 import urlsafe_b64decode
 
 import pytest
 
+from arf_interop import errors
 from arf_interop.disclosures import Disclosure
 from arf_interop.mint import assemble, sign_sd_jwt
 
@@ -60,9 +61,9 @@ def test_ordinary_claims_travel_in_the_clear():
     assert claims["exp"] == 1798761600
 
 
-def test_a_claim_named_sd_is_refused_rather_than_overwritten():
+def test_a_claim_named_sd_is_refused_rather_than_overwritten(raises_code):
     """``_sd`` is ours. A caller supplying one is confused, and silently winning would hide it."""
-    with pytest.raises(ValueError, match="_sd"):
+    with raises_code(errors.RESERVED_CLAIM):
         assemble(disclosures=DISCLOSURES, claims={"_sd": ["nope"]})
 
 

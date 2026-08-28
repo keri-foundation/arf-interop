@@ -16,6 +16,7 @@ from base64 import urlsafe_b64decode
 
 import pytest
 
+from arf_interop import errors
 from arf_interop.certs import x5c_values, x5t_s256
 from arf_interop.eaa import mint_eaa
 
@@ -145,22 +146,22 @@ def test_the_lifetime_has_no_default(self_signed):
                  key=key, issued_at=ISSUED)
 
 
-def test_a_long_lifetime_is_refused(self_signed):
+def test_a_long_lifetime_is_refused(self_signed, raises_code):
     """Bound in the code rather than left to a comment.
 
     CIR 2024/2979 recital 9 endorses limiting an attestation's lifetime as an alternative to
     revocation identifiers, which only works if the lifetime is actually short.
     """
     cert, key = self_signed
-    with pytest.raises(ValueError, match="lifetime"):
+    with raises_code(errors.LIFETIME_OUT_OF_RANGE):
         mint_eaa(disclosures=(), vct="x", issuer="https://bakobo.test", chain=[cert], key=key,
                  issued_at=ISSUED, lifetime=datetime.timedelta(days=2))
 
 
-def test_an_issued_at_without_a_timezone_is_refused(self_signed):
+def test_an_issued_at_without_a_timezone_is_refused(self_signed, raises_code):
     """A naive datetime silently means local time, and exp would then be wrong by hours."""
     cert, key = self_signed
-    with pytest.raises(ValueError, match="timezone"):
+    with raises_code(errors.NAIVE_TIME):
         mint_eaa(disclosures=(), vct="x", issuer="https://bakobo.test", chain=[cert], key=key,
                  issued_at=datetime.datetime(2026, 8, 28, 12, 0, 0),
                  lifetime=datetime.timedelta(minutes=5))
@@ -188,7 +189,7 @@ def test_without_a_holder_key_there_is_no_cnf(self_signed):
     assert "cnf" not in payload_of(token)
 
 
-def test_a_zero_or_negative_lifetime_is_refused(self_signed):
+def test_a_zero_or_negative_lifetime_is_refused(self_signed, raises_code):
     """A token that expires at or before the moment it is issued is nobody's intent.
 
     Worth its own refusal rather than letting the arithmetic produce it: exp <= iat reads to a
@@ -197,6 +198,6 @@ def test_a_zero_or_negative_lifetime_is_refused(self_signed):
     """
     cert, key = self_signed
     for span in (datetime.timedelta(0), datetime.timedelta(seconds=-1)):
-        with pytest.raises(ValueError, match="not positive"):
+        with raises_code(errors.LIFETIME_OUT_OF_RANGE):
             mint_eaa(disclosures=(), vct="x", issuer="https://bakobo.test", chain=[cert],
                      key=key, issued_at=ISSUED, lifetime=span)

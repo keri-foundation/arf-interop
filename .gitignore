@@ -6,3 +6,15 @@
 # See dev/standards/repo-layout.md, "Rendered doc artifacts".
 docs/**/*.pdf
 docs/**/*.html
+
+# Python build and test artifacts. The template's .gitignore is language-neutral, so a Python
+# repo has to add these; without them `git add -A` tracks __pycache__ and .coverage.
+__pycache__/
+*.py[cod]
+.coverage
+.coverage.*
+.pytest_cache/
+.venv/
+*.egg-info/
+dist/
+build/

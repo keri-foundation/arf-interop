@@ -42,3 +42,47 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         self-consistency would be claiming the one property it had not tested. Tradeoff: a dev
         dependency on a dormant package, and test failures that can come from the oracle being
         wrong rather than us.
+    A derivative is short-lived, and the ceiling is in code = decision:
+      id: oaop5pts
+      why: >
+        A derivative that outlives the evidence behind it is the "id.me problem" the dossier spec
+        names: the source is revoked and the copy goes on asserting. The answer here is a lifetime
+        rather than a status list, and CIR 2024/2979 recital 9 makes that argument in the EU's own
+        text -- it lists limiting an attestation's lifetime as an alternative to revocation
+        identifiers, among privacy-preserving techniques. That only holds while the lifetime is
+        actually short, so the ceiling is enforced in mint_eaa rather than written in a comment,
+        and lifetime has no default: it is the one number that decides whether the doctrine holds,
+        and a default is the number nobody thinks about. Rejected a status list, which would work
+        and would also mean serving a fetch that tells us when and where every derivative is
+        presented -- the correlation honeypot any reissuing service has to avoid. Tradeoff:
+        a verifier that wants revocation semantics finer than an expiry does not get them, and
+        anything needing a longer life is out of scope until somebody decides how to serve status
+        without the honeypot.
+    The verifier refuses what it cannot check, rather than skipping it = decision:
+      id: ozgv3i
+      why: >
+        Three places where the cheap thing would be to carry on. A presentation carrying a
+        key-binding JWT is refused rather than ignored, because accepting one whose holder proof
+        was never checked is worse than not supporting the flow -- the caller believes they have a
+        bound credential and they have a bearer one. An unknown _sd_alg stops rather than assuming
+        sha-256. And revocation is not checked at all, which is stated at the top of the module
+        instead of being left for a reader to notice: a verifier that silently skips revocation
+        invites reliance that one admitting the gap never asks for. Chose loud gaps over quiet
+        ones because this code's whole job is to say whether something is trustworthy, and a
+        verifier that overstates what it checked is worse than no verifier. Tradeoff: tokens that
+        other implementations would accept are refused here, and a caller wanting the EU trust
+        lists has to supply anchors themselves.
+    Salts come from the source where the source has them, and are minted where it does not = decision:
+      id: a575agir
+      why: >
+        An ACDC v2 aggregate carries a nonce per blinded block, so a disclosure's salt can be the
+        issuer's own -- which makes the disclosure digest a function of something the issuer
+        already committed to, and means a derivative cannot assert a blinding the source never
+        made. An attribute-map ACDC has one nonce for the whole block, so there is nothing
+        per-claim to carry and the salts are generated here instead, fresh on every derivation.
+        Fresh rather than derived from the credential, because derived salts would give every
+        derivative of one credential identical _sd entries and let a verifier shown two
+        presentations tell they shared a source without being told. The two paths therefore differ
+        in a property worth having, and that is a second reason to want heti to verify Ilks.acg
+        beyond the SEDI fixture -- recorded because the attribute path currently looks like the
+        normal one and is in fact the weaker one.

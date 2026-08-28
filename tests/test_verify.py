@@ -17,7 +17,8 @@ import datetime
 import pytest
 
 from arf_interop.disclosures import Disclosure
-from arf_interop.verify import VerificationError, verify_eaa
+from arf_interop import errors
+from arf_interop.verify import verify_eaa
 
 ISSUED = datetime.datetime(2026, 8, 28, 12, 0, 0, tzinfo=datetime.timezone.utc)
 SOON = ISSUED + datetime.timedelta(minutes=1)
@@ -59,37 +60,37 @@ def test_the_signing_certificate_is_reported(foreign_issuer):
 
 # --- M5-2: the refusals, each by name ---
 
-def test_a_tampered_payload_is_refused(foreign_issuer):
+def test_a_tampered_payload_is_refused(foreign_issuer, raises_code):
     token = foreign_issuer.mint(disclosures=DISCLOSURES)
     head, body, rest = token.split(".", 2)
     tampered = f"{head}.{body[:-4]}AAAA.{rest}"
-    with pytest.raises(VerificationError, match="signature"):
+    with raises_code(errors.BAD_SIGNATURE):
         verify_eaa(token=tampered, anchors=[foreign_issuer.anchor], now=SOON)
 
 
-def test_a_token_from_an_untrusted_chain_is_refused(foreign_issuer, other_issuer):
+def test_a_token_from_an_untrusted_chain_is_refused(foreign_issuer, other_issuer, raises_code):
     """The certificate is well-formed and the signature is good. Nobody vouches for the issuer."""
     token = other_issuer.mint(disclosures=())
-    with pytest.raises(VerificationError, match="trust anchor"):
+    with raises_code(errors.NO_ANCHOR):
         verify_eaa(token=token, anchors=[foreign_issuer.anchor], now=SOON)
 
 
-def test_an_expired_token_is_refused(foreign_issuer):
+def test_an_expired_token_is_refused(foreign_issuer, raises_code):
     """``exp`` is the derivative's whole revocation posture, so ignoring it would undo the doctrine."""
     token = foreign_issuer.mint(disclosures=())
-    with pytest.raises(VerificationError, match="expired"):
+    with raises_code(errors.EXPIRED):
         verify_eaa(token=token, anchors=[foreign_issuer.anchor], now=LATER)
 
 
-def test_a_token_used_before_it_was_issued_is_refused(foreign_issuer):
+def test_a_token_used_before_it_was_issued_is_refused(foreign_issuer, raises_code):
     """A clock disagreement is worth naming rather than tolerating silently."""
     token = foreign_issuer.mint(disclosures=())
     before = ISSUED - datetime.timedelta(hours=1)
-    with pytest.raises(VerificationError, match="not yet valid"):
+    with raises_code(errors.PREMATURE):
         verify_eaa(token=token, anchors=[foreign_issuer.anchor], now=before)
 
 
-def test_a_disclosure_that_matches_no_digest_is_refused(foreign_issuer):
+def test_a_disclosure_that_matches_no_digest_is_refused(foreign_issuer, raises_code):
     """**The row that makes selective disclosure mean anything.**
 
     Anyone can append a disclosure to a token; the ``~`` separator is not signed. What stops that
@@ -100,28 +101,28 @@ def test_a_disclosure_that_matches_no_digest_is_refused(foreign_issuer):
     forged = Disclosure(salt="0ABforged", name="age_over_65", value=True)
     tampered = token[: token.rindex("~")] + "~" + forged.encoded() + "~"
 
-    with pytest.raises(VerificationError, match="no digest"):
+    with raises_code(errors.UNVOUCHED_DISCLOSURE):
         verify_eaa(token=tampered, anchors=[foreign_issuer.anchor], now=SOON)
 
 
-def test_a_token_with_an_expired_certificate_is_refused(expired_issuer):
+def test_a_token_with_an_expired_certificate_is_refused(expired_issuer, raises_code):
     """A signature that verifies under a certificate nobody should still be using."""
     token = expired_issuer.mint(disclosures=())
-    with pytest.raises(VerificationError, match="certificate"):
+    with raises_code(errors.LAPSED_CERTIFICATE):
         verify_eaa(token=token, anchors=[expired_issuer.anchor], now=SOON)
 
 
-def test_a_token_with_no_chain_in_the_header_is_refused(foreign_issuer):
+def test_a_token_with_no_chain_in_the_header_is_refused(foreign_issuer, raises_code):
     """Without x5c there is nothing to check the signature against, and guessing is not an option."""
     token = foreign_issuer.mint(disclosures=(), omit_chain=True)
-    with pytest.raises(VerificationError, match="x5c"):
+    with raises_code(errors.NO_CHAIN):
         verify_eaa(token=token, anchors=[foreign_issuer.anchor], now=SOON)
 
 
-def test_a_thumbprint_that_disagrees_with_the_chain_is_refused(foreign_issuer):
+def test_a_thumbprint_that_disagrees_with_the_chain_is_refused(foreign_issuer, raises_code):
     """``x5t#S256`` is redundant with ``x5c`` until they disagree, and then it is a signal."""
     token = foreign_issuer.mint(disclosures=(), wrong_thumbprint=True)
-    with pytest.raises(VerificationError, match="thumbprint"):
+    with raises_code(errors.THUMBPRINT_MISMATCH):
         verify_eaa(token=token, anchors=[foreign_issuer.anchor], now=SOON)
 
 
@@ -141,32 +142,32 @@ def test_a_token_this_repo_minted_verifies_through_this_repos_verifier(bakobo_is
 
 # --- M5-4: the malformed cases, which arrive from strangers and cannot be assumed away ---
 
-def test_a_token_with_no_separator_is_refused(foreign_issuer):
+def test_a_token_with_no_separator_is_refused(foreign_issuer, raises_code):
     """A bare JWS is not an SD-JWT, and treating it as one would silently skip disclosure checking."""
     token = foreign_issuer.mint(disclosures=())
-    with pytest.raises(VerificationError, match="no ~ separator"):
+    with raises_code(errors.MALFORMED_FRAMING):
         verify_eaa(token=token.split("~")[0], anchors=[foreign_issuer.anchor], now=SOON)
 
 
-def test_a_presentation_with_a_key_binding_jwt_is_refused_rather_than_ignored(foreign_issuer):
+def test_a_presentation_with_a_key_binding_jwt_is_refused_rather_than_ignored(foreign_issuer, raises_code):
     """Key binding is unimplemented, and the honest response is to refuse rather than skip it.
 
     Ignoring a trailing KB-JWT would accept a presentation whose holder proof was never checked,
     which is worse than not supporting the flow at all.
     """
     token = foreign_issuer.mint(disclosures=DISCLOSURES) + "eyJhbGciOiJFUzI1NiJ9.e30.sig"
-    with pytest.raises(VerificationError, match="key-binding"):
+    with raises_code(errors.KEY_BINDING_DEFERRED):
         verify_eaa(token=token, anchors=[foreign_issuer.anchor], now=SOON)
 
 
-def test_an_unparseable_header_is_refused(foreign_issuer):
+def test_an_unparseable_header_is_refused(foreign_issuer, raises_code):
     token = foreign_issuer.mint(disclosures=())
     body = token.split("~", 1)[1]
-    with pytest.raises(VerificationError, match="header does not parse"):
+    with raises_code(errors.MALFORMED_HEADER):
         verify_eaa(token=f"bm90LWpzb24.e30.sig~{body}", anchors=[foreign_issuer.anchor], now=SOON)
 
 
-def test_an_x5c_entry_that_is_not_a_certificate_is_refused(foreign_issuer):
+def test_an_x5c_entry_that_is_not_a_certificate_is_refused(foreign_issuer, raises_code):
     import json
     from base64 import urlsafe_b64encode
 
@@ -175,11 +176,11 @@ def test_an_x5c_entry_that_is_not_a_certificate_is_refused(foreign_issuer):
         json.dumps({"alg": "ES256", "x5c": ["bm90LWEtY2VydA=="]}).encode()
     ).rstrip(b"=").decode()
     rest = token.split(".", 1)[1]
-    with pytest.raises(VerificationError, match="not a DER certificate"):
+    with raises_code(errors.MALFORMED_CHAIN):
         verify_eaa(token=f"{head}.{rest}", anchors=[foreign_issuer.anchor], now=SOON)
 
 
-def test_a_chain_whose_link_is_forged_is_refused(foreign_issuer, other_issuer):
+def test_a_chain_whose_link_is_forged_is_refused(foreign_issuer, other_issuer, raises_code):
     """A leaf claiming an issuer that did not sign it.
 
     The names line up and the certificates are well-formed; only the signature says otherwise,
@@ -187,7 +188,7 @@ def test_a_chain_whose_link_is_forged_is_refused(foreign_issuer, other_issuer):
     """
     from arf_interop.verify import _check_issued_by
 
-    with pytest.raises(VerificationError, match="is not signed by"):
+    with raises_code(errors.BROKEN_CHAIN):
         _check_issued_by(foreign_issuer.leaf, other_issuer.anchor)
 
 
@@ -210,15 +211,29 @@ def test_an_ed25519_issuer_can_sign_a_chain(ed25519_issuer):
     assert verdict.claims["age_over_21"] is True
 
 
-def test_an_unknown_digest_algorithm_is_refused(foreign_issuer):
+def test_an_unknown_digest_algorithm_is_refused(foreign_issuer, raises_code):
     """``_sd_alg`` is the issuer telling us how to recompute. An unknown one cannot be guessed at."""
     token = foreign_issuer.mint(disclosures=DISCLOSURES, digest_alg="sha3-256")
-    with pytest.raises(VerificationError, match="sha-256 is the only one"):
+    with raises_code(errors.UNKNOWN_DIGEST):
         verify_eaa(token=token, anchors=[foreign_issuer.anchor], now=SOON)
 
 
-def test_a_disclosure_that_is_not_a_json_array_is_refused(foreign_issuer):
+def test_a_disclosure_that_is_not_a_json_array_is_refused(foreign_issuer, raises_code):
     token = foreign_issuer.mint(disclosures=DISCLOSURES)
     tampered = token[: token.rindex("~")] + "~bm90LWpzb24~"
-    with pytest.raises(VerificationError, match="does not decode"):
+    with raises_code(errors.MALFORMED_DISCLOSURE):
         verify_eaa(token=tampered, anchors=[foreign_issuer.anchor], now=SOON)
+
+
+def test_an_oversized_presentation_is_refused_before_it_is_parsed(foreign_issuer, raises_code):
+    """The door. Size, then shape, then meaning.
+
+    A presentation arrives from a stranger, so nothing about it is trusted until its size has been
+    checked -- including the parse. Without this, a hostile input decides how much memory the
+    process allocates before a single check has run.
+    """
+    from arf_interop.verify import MAX_TOKEN_BYTES
+
+    token = foreign_issuer.mint(disclosures=()) + "A" * MAX_TOKEN_BYTES
+    with raises_code(errors.OVERSIZE_TOKEN):
+        verify_eaa(token=token, anchors=[foreign_issuer.anchor], now=SOON)

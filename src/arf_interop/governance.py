@@ -25,6 +25,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.x509.oid import NameOID
 from keri.core import coring, serdering
 
+from . import errors
 from .keri_signer import KeriSigner
 
 SEAL_FIELD = "d"
@@ -108,11 +109,7 @@ def check_governance(*, facet, cert: x509.Certificate) -> Governance:
     """
     signer = KeriSigner(facet)
     if cert.public_key().public_numbers() != signer.public_key().public_numbers():
-        raise ValueError(
-            f"the certificate does not certify {facet.aid}'s current signing key. Either it was "
-            f"issued over a different identifier, or this AID has rotated since — in which case "
-            f"the certificate is stale by construction and wants reissuing."
-        )
+        raise errors.UNCERTIFIED_KEY(aid=facet.aid)
 
     wanted = certificate_digest(cert)
     at = _anchored_at(facet=facet, digest=wanted)

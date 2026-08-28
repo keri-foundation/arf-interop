@@ -1,0 +1,91 @@
+"""The error registry, kept honest by a test rather than by memory.
+
+Two disciplines the Bakobo error standard asks for, checked here so neither can rot. A code
+nobody raises is a promise this repo never keeps, and a code that does not parse is one a caller
+cannot prefix-match. The map below is a map rather than a count on purpose: deleting the test that
+provokes a code makes this file fail, instead of quietly leaving the code unreachable.
+"""
+
+import re
+
+import pytest
+from bakobo.errors import ErrorCode
+
+from arf_interop import errors
+
+RAISED_BY = {
+    "BLOCK_CLAIM_COUNT": "test_disclosures.py",
+    "UNNAMED_CLAIM": "test_disclosures.py",
+    "COMPACT_ATTRIBUTES": "test_pipeline.py",
+    "RESERVED_CLAIM": "test_mint.py",
+    "NAIVE_TIME": "test_eaa.py",
+    "LIFETIME_OUT_OF_RANGE": "test_eaa.py",
+    "WRONG_CURVE": "test_governance.py",
+    "OVERSIZE_TOKEN": "test_verify.py",
+    "MALFORMED_FRAMING": "test_verify.py",
+    "MALFORMED_HEADER": "test_verify.py",
+    "NO_CHAIN": "test_verify.py",
+    "MALFORMED_CHAIN": "test_verify.py",
+    "MALFORMED_DISCLOSURE": "test_verify.py",
+    "BAD_SIGNATURE": "test_verify.py",
+    "EXPIRED": "test_verify.py",
+    "PREMATURE": "test_verify.py",
+    "BROKEN_CHAIN": "test_verify.py",
+    "NO_ANCHOR": "test_verify.py",
+    "LAPSED_CERTIFICATE": "test_verify.py",
+    "THUMBPRINT_MISMATCH": "test_verify.py",
+    "UNVOUCHED_DISCLOSURE": "test_verify.py",
+    "UNCERTIFIED_KEY": "test_governance.py",
+    "KEY_BINDING_DEFERRED": "test_verify.py",
+    "UNKNOWN_DIGEST": "test_verify.py",
+}
+"""Where each code is provoked by a real operation, rather than constructed in a registry test."""
+
+_REGISTRY = [
+    (name, value) for name, value in vars(errors).items()
+    if isinstance(value, ErrorCode)
+]
+
+CODE_GRAMMAR = re.compile(r"^[ew]\.[a-z0-9]+(\.[a-z0-9-]+)*\.[frt]$")
+"""``<sorter>.<descriptor>[.<sub>].<disposition>``, lower kebab-case, disposition last."""
+
+
+def test_every_code_in_the_registry_has_a_raise_site():
+    """A code nobody raises is a promise this repo never keeps."""
+    assert set(RAISED_BY) == {name for name, _ in _REGISTRY}
+
+
+def test_every_named_raise_site_actually_names_that_code():
+    """The map is only worth having if it is checked against the files it names."""
+    import pathlib
+
+    here = pathlib.Path(__file__).parent
+    for name, filename in sorted(RAISED_BY.items()):
+        source = (here / filename).read_text(encoding="utf-8")
+        assert f"errors.{name}" in source, (
+            f"{filename} is named as the raise site for {name} and does not mention it"
+        )
+
+
+@pytest.mark.parametrize("name,code", _REGISTRY, ids=[name for name, _ in _REGISTRY])
+def test_every_code_parses_as_the_grammar(name, code):
+    """A code that does not parse is one a caller cannot prefix-match, which is the whole point."""
+    assert CODE_GRAMMAR.match(code.code), f"{name} = {code.code!r}"
+
+
+def test_nothing_here_claims_to_be_retryable():
+    """Everything this repo refuses stays refused.
+
+    A signature that does not verify will not verify on a retry, and a certificate outside its
+    validity window does not come back inside it. Saying otherwise would invite a caller to loop.
+    """
+    for name, code in _REGISTRY:
+        assert code.code.endswith(".f"), f"{name} = {code.code!r} claims to be retryable"
+
+
+def test_codes_are_unique():
+    """Globally unique across Bakobo starts with being unique here."""
+    seen = {}
+    for name, code in _REGISTRY:
+        assert code.code not in seen, f"{name} and {seen[code.code]} share {code.code!r}"
+        seen[code.code] = name

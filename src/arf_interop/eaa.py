@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import datetime
 
+from . import errors
 from .certs import x5c_values, x5t_s256
 from .mint import sign_sd_jwt
 
@@ -45,18 +46,11 @@ def mint_eaa(*, disclosures, vct: str, issuer: str, chain, key,
     deliberately rather than by omission.
     """
     if issued_at.tzinfo is None:
-        raise ValueError(
-            "issued_at needs a timezone; a naive datetime means local time and would put exp "
-            "hours away from where the caller meant it"
-        )
+        raise errors.NAIVE_TIME(field="issued_at")
     if lifetime > MAX_LIFETIME:
-        raise ValueError(
-            f"lifetime {lifetime} exceeds the {MAX_LIFETIME} ceiling. A derivative is short-lived "
-            f"because that is what stands in for revocation; a long one needs a status list and a "
-            f"decision nobody has made."
-        )
+        raise errors.LIFETIME_OUT_OF_RANGE(lifetime=lifetime, ceiling=MAX_LIFETIME)
     if lifetime <= datetime.timedelta(0):
-        raise ValueError(f"lifetime {lifetime} is not positive, so the token would expire at birth")
+        raise errors.LIFETIME_OUT_OF_RANGE(lifetime=lifetime, ceiling=MAX_LIFETIME)
 
     issued = int(issued_at.timestamp())
     payload = {
