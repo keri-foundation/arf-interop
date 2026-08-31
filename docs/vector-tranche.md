@@ -20,14 +20,13 @@ the handover: if you are picking this repo up cold, start here.*
 credentials from two of the Commission's issuer environments, and the last three passes closed
 seventeen findings. The remaining work is in three piles, and they are not equally ready.
 
-**Ready now, and the largest single gap: the outbound oracle.** Nothing this repo mints has ever
-been accepted by an implementation nobody here wrote. That asymmetry is the whole point of
-`this.i` @olymsor and it is still open in one direction. The EU's reference verifier is unreachable
-— `verifier-backend.eudiw.dev` returns `400 MissingRegistrationCertificate`, and per Art 5b the
-certificate needs establishment in a Member State — so the realistic move is a **non-EU verifier**:
-feed a minted token to `eudi-lib-jvm-sdjwt-kt` or `eudi-lib-sdjwt-swift` directly, or to
-`sd-jwt-python`'s verifier with a chain-checking callback. That is a day's work and it is the only
-item here that could still falsify something.
+**The largest remaining gap: an outbound oracle that reads the EU profile.** *(Corrected 2026-08-31. This paragraph previously said "nothing this repo mints has ever been accepted by an implementation nobody here wrote", which is false and would have sent a cold reader to rebuild something that partly exists.)*
+
+`tests/test_oracle.py:80` already has the IETF reference implementation's verifier accept a token our mint produced, end to end — the disclosures, the `~` framing and the signature are all shapes their code accepts. What it does not exercise is anything eIDAS-specific. That verifier is handed the issuer key through a callback (`lambda issuer, header: issuer_key`), so it never reads `x5c`, never walks a chain, and never looks at `typ`, `vct`, `cnf` or `status`. The open gap is therefore narrower and more specific than the old wording claimed: **no EU-profile consumer has ever accepted our output.**
+
+The EU's own reference verifier is unreachable — `verifier-backend.eudiw.dev` returns `400 MissingRegistrationCertificate`, and per Art 5b the certificate needs establishment in a Member State — so the move is an EU-profile library run outside the EU's hosted infrastructure: `eudi-lib-jvm-sdjwt-kt` or `eudi-lib-sdjwt-swift`. Note what is *not* worth doing: pointing `sd-jwt-python`'s verifier at a chain-checking callback buys almost nothing, because the callback would be ours, and our chain logic checking our chain is the self-reference `this.i` @olymsor exists to forbid.
+
+Budget it as more than the day the old text promised. It needs a JVM or Swift toolchain, a build, and a harness to carry tokens across the language boundary. It is still the only item here that could falsify something.
 
 **Blocked on heti, and the reason the SEDI direction is not demonstrable.** The mint runs against a
 placeholder rather than the real `sedi-age` aggregate, because heti's `verify_acdc` refuses
