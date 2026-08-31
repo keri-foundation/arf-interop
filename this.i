@@ -42,6 +42,38 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         self-consistency would be claiming the one property it had not tested. Tradeoff: a dev
         dependency on a dormant package, and test failures that can come from the oracle being
         wrong rather than us.
+      children:
+        The outbound oracle must read the EU profile, and its freshness is enforced = decision:
+          id: sc67n9go
+          why: >
+            @olymsor is satisfied in letter and not in substance. The IETF reference verifier does
+            accept a token this repo minted (tests/test_oracle.py), but it is handed the issuer key
+            through a callback, so it never reads x5c, never walks a chain, and never looks at typ,
+            vct, cnf or status — every part of the artifact that is EU-specific, and therefore every
+            part a European relying party would actually judge. The oracle proves the SD-JWT core
+            and is silent on the profile this repo is named for. So the property is extended: an
+            EU-authored verifier must accept what the mint emits.
+            Chose eudi-lib-jvm-sdjwt-kt over eudi-lib-sdjwt-swift because it is the more actively
+            maintained of the two and reads x5c more thoroughly, and because the Gradle toolchain is
+            already established on this box by bakobo/mdoc-interop, which solved the same
+            JVM-library-behind-a-CLI problem and whose @ue3o4e ruling — a seam nobody can execute is
+            not a seam — is the shape copied here. Rejected pointing sd-jwt-python's verifier at a
+            chain-checking callback: the callback would be ours, and our chain logic checking our own
+            chain is the self-reference this node's parent exists to forbid.
+            Chose an on-demand local run with a committed, expiring attestation over two
+            alternatives. Running the foreign verifier on every push would put a network fetch of a
+            foreign library on the critical path of every commit — a supply-chain surface and a
+            flakiness cost paid continuously for a check whose answer changes rarely. Recording one
+            verdict as a frozen test vector would always be green and would stop being an oracle the
+            moment either side moved, which is the failure mode of a check that cannot fail.
+            The attestation is the compromise that keeps the check live: it is written only when the
+            foreign verifier actually accepts a freshly minted token, it names the library version
+            and the commit it passed at, and CI fails when it is more than 90 days old. That makes
+            neglect loud instead of silent, which is the property a manual gate normally lacks.
+            Tradeoff, stated plainly: a regression can hide for up to 90 days, and a red build then
+            means "nobody ran the oracle" rather than "the code is broken" — a signal that has to be
+            read before it is believed, and one that will occasionally cost somebody a confused
+            morning.
     A derivative is short-lived, and the ceiling is in code = decision:
       id: oaop5pts
       why: >
