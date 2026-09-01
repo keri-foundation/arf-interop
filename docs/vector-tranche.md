@@ -28,6 +28,16 @@ The EU's own reference verifier is unreachable — `verifier-backend.eudiw.dev` 
 
 Budget it as more than the day the old text promised. It needs a JVM or Swift toolchain, a build, and a harness to carry tokens across the language boundary. It is still the only item here that could falsify something.
 
+**Done, 2026-08-31** — `tools/eu-oracle/` and `tests/test_eu_oracle.py`, `this.i` @sc67n9go. `eudi-lib-jvm-sdjwt-kt:0.20.1` accepts a token this repo minted: framing, `typ`, the disclosure digests, and the issuer signature taken from the leaf of our own `x5c`. It runs on demand rather than in CI, and a pass writes a committed attestation that a always-running test ages out at ninety days, so forgetting it reddens the build instead of passing unnoticed.
+
+Three things came out differently from the plan, and the first changes what the oracle is worth.
+
+The EU library **does not validate the certificate chain at all**. `X509CertificateTrust` is a caller-supplied predicate, the only shipped implementation refuses everything, and the SAN-versus-`iss` check its own KDoc describes at `NimbusSdJwtVcVerifierFactory.kt:119` is implemented nowhere in the source. A trust callback of ours would have left our chain judged by our own logic while the test looked thorough. The harness therefore runs the **JDK's** `CertPathValidator` and does the SAN comparison itself — foreign code either way, but the JDK's rather than the Commission's. Revocation, name constraints, path-length and the caveat register remain unjudged by anything outside this repo.
+
+Nimbus needs BouncyCastle for `JWK.parse(X509Certificate)`, and neither it nor the EU library declares it, so following the library's own documentation gets you a `NoClassDefFoundError` on the first `x5c`-bearing token — which for an EAA under HAIP is every token. Worth reporting alongside the SAN gap.
+
+And the harness's own exit contract was wrong on the first build in exactly the way it warns about: an uncaught exception exited 1, which the contract reserves for "the EU library refused it", so a crash read as a verdict. Caught because the negative controls were written before the harness existed.
+
 **Blocked on heti, and the reason the SEDI direction is not demonstrable.** The mint runs against a
 placeholder rather than the real `sedi-age` aggregate, because heti's `verify_acdc` refuses
 `Ilks.acg` (`verifying.py:39`). Ticks `5uf2` and `7o46`. Daniel was working on this in heti; nothing

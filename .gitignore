@@ -25,3 +25,8 @@ build/
 
 # The harvester's pickled session. It holds cookies for somebody else's test issuer.
 tools/harvest/session.pkl
+
+# Gradle's local state for the EU oracle harness. `build/` above already covers its output. The
+# wrapper jar and properties ARE tracked: they pin which Gradle runs, and a harness that fetches
+# an unpinned build tool is not reproducible.
+.gradle/
