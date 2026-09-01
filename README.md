@@ -14,10 +14,14 @@ lived, bound to its source, and issued by the **bridging party** rather than by 
 
 ## Where things stand
 
-**Both directions are built, at 546 tests and 100% branch coverage** (2026-08-28). The verifier
+**Both directions are built, at 550 tests and 100% branch coverage** (2026-09-01). The verifier
 reads eight real European credentials from two of the Commission's issuer environments; the mint
-produces tokens from KERI-governed keys. Seventeen findings have been closed, six of them by a
-machine rather than by reading.
+produces tokens from KERI-governed keys, and the Commission's own Kotlin library accepts them
+([`tools/eu-oracle`](tools/eu-oracle) — run it locally; the committed attestation goes stale after
+ninety days and CI says so). Seventeen findings have been closed, six of them by a machine rather
+than by reading. A four-lens review on 2026-08-31 opened twelve more, five of them blocking; they
+are in the `tick` ledger and in
+[`reviews/2026-08-31-hardening-tranche`](reviews/2026-08-31-hardening-tranche).
 
 Three documents, in the order to read them:
 
