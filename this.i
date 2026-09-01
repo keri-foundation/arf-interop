@@ -118,6 +118,30 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         in a property worth having, and that is a second reason to want heti to verify Ilks.acg
         beyond the SEDI fixture -- recorded because the attribute path currently looks like the
         normal one and is in fact the weaker one.
+      children:
+        A source anchored directly in its issuer's KEL is enough to derive from = decision:
+          id: o2rwvtrb
+          why: >
+            The aggregate path could not be built while heti refused Ilks.acg. heti now verifies
+            aggregates, and it still does not issue them -- Registry.issue builds an attribute map
+            and nothing else, and the published sedi-age schema requires a registry id it therefore
+            cannot be issued into. The way through is the one heti's own suite uses: build the
+            aggregate with keripy, anchor it in the issuer's KEL with a bare digest seal, and let
+            heti verify it registry-lessly to the "anchored" state.
+            That means accepting a source with no registry, so this is a decision and not a
+            mechanism. What is given up is revocation at the source: a registry-backed ACDC can be
+            revoked and a directly-anchored one cannot, so the only thing standing between a
+            withdrawn claim and a live derivative is the derivative's own expiry. Chose to accept
+            it because @oaop5pts already put the whole revocation posture on the lifetime ceiling
+            rather than on a status list, so a direct source weakens a defence this repo had
+            deliberately not been leaning on. Rejected waiting for heti to grow aggregate issuance,
+            which would park the better of the two salt paths behind another repo's roadmap while
+            the weaker one kept looking like the normal one.
+            Tradeoff, and it is not small: a derivative from a direct source is unrevokable for its
+            whole life, and nothing in the token says which kind of source it came from. A verifier
+            reading source_said cannot tell a registry-backed origin from a registry-less one. If
+            that distinction ever has to be visible, it belongs in the verdict rather than in the
+            token, and it is not built.
     Revocation is checked when a caller supplies the list, and reported when it is not = decision:
       id: litpri
       why: >
