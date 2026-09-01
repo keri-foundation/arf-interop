@@ -33,8 +33,11 @@ Three documents, in the order to read them:
 - [`docs/plan.md`](docs/plan.md) — the original milestone sequence. Kept as the record of why
   things are in this order; **it no longer describes the codebase.**
 
-The one thing blocked on somebody else: the mint runs against a placeholder rather than the real
-`sedi-age` aggregate, because heti's `verify_acdc` refuses `Ilks.acg` (ticks `5uf2`, `7o46`).
+The mint's source fixture is a `sedi-age`-shaped aggregate rather than a `sedi-age` credential
+proper. heti verifies ACDC v2 aggregates as of `bee476f` (tick `5uf2` is answered), but it does not
+*issue* them — `Registry.issue` builds an attribute map only — and the published `sedi-age` schema
+requires a registry id. So the aggregate is built with keripy and anchored directly in the issuer's
+KEL, which is how heti's own suite exercises the same path (tick `7o46`).
 
 ## What decided the shape of this
 

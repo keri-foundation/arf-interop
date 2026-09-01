@@ -19,7 +19,7 @@ from base64 import urlsafe_b64encode
 from keri.core import serdering
 
 from . import errors
-from .disclosures import Disclosure
+from .disclosures import Disclosure, disclosures_from_aggregate
 from .eaa import mint_eaa
 from .keri_signer import KeriSigner
 
@@ -65,7 +65,8 @@ def disclosures_from_attributes(block: dict) -> tuple[Disclosure, ...]:
     )
 
 
-async def derive_from_acdc(*, acdc: bytes, tel: bytes, bridge, vct: str, issuer: str,
+async def derive_from_acdc(*, acdc: bytes, bridge, vct: str, issuer: str,
+                           tel: bytes | None = None,
                            issued_at: datetime.datetime, lifetime: datetime.timedelta,
                            holder_key=None, recency: float = RECENCY) -> str:
     """Verify an ACDC and mint a short-lived attestation from what it says.
@@ -78,8 +79,13 @@ async def derive_from_acdc(*, acdc: bytes, tel: bytes, bridge, vct: str, issuer:
     """
     verdict = await bridge.lockbox.verify_acdc(acdc=acdc, tel=tel, recency=recency)
 
-    block = _attributes(acdc)
-    disclosures = disclosures_from_attributes(block)
+    section = _section(acdc)
+    # An aggregate hands its own nonces through as salts; an attribute map has none to hand, so
+    # the mint generates them. @a575agir holds why the first is the stronger of the two.
+    disclosures = (
+        disclosures_from_aggregate(section) if isinstance(section, list)
+        else disclosures_from_attributes(section)
+    )
 
     signer = KeriSigner(bridge.facet)
     return mint_eaa(
@@ -95,19 +101,37 @@ async def derive_from_acdc(*, acdc: bytes, tel: bytes, bridge, vct: str, issuer:
     )
 
 
-def _attributes(acdc: bytes) -> dict:
-    """The attribute section, read from the credential heti has already accepted.
+def _section(acdc: bytes) -> dict | list:
+    """The disclosable section, read from the credential heti has already accepted.
+
+    A ``dict`` for an attribute map (``a``) and a ``list`` for an ACDC v2 aggregate (``A``). The
+    caller dispatches on which came back, because the two produce disclosures differently: an
+    aggregate carries a nonce per block and an attribute map has one for the whole thing
+    (`this.i` @a575agir).
 
     Parsed here rather than taken from the verdict because an ``AcdcVerdict`` carries the SAID,
     the schema and the standing, and deliberately not the payload — heti surfaces evidence and
     leaves reading it to whoever has a reason to.
+
+    Both compact forms raise the same code. Compaction is one obstacle wearing two spellings — the
+    payload is withheld and there is nothing to derive from — and Bakobo codes classify by the
+    obstacle rather than by which field it was noticed in.
     """
     marker = acdc.find(b'{"v":"ACDC')
     # The guard is load-bearing rather than defensive noise: bytes.find returns -1 when the marker
     # is absent, and acdc[-1:] is the last byte rather than the whole thing -- so dropping it turns
     # "no genus pin here" into a one-byte payload that fails much further downstream.
     body = acdc[marker:] if marker >= 0 else acdc
-    block = serdering.SerderACDC(raw=body).sad.get("a")
+    sad = serdering.SerderACDC(raw=body).sad
+
+    if "A" in sad:
+        aggregate = sad["A"]
+        # A compact aggregate is the AGID as a bare string, with no blocks behind it.
+        if not isinstance(aggregate, list) or not aggregate:
+            raise errors.COMPACT_ATTRIBUTES()
+        return aggregate
+
+    block = sad.get("a")
     if not isinstance(block, dict):
         raise errors.COMPACT_ATTRIBUTES()
     return block

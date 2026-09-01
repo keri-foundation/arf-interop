@@ -103,6 +103,10 @@ rather than half-verifies. Widening the ilk list without working through aggrega
 buy a green test and a false verdict. Tracked as ticks `5uf2` (the decision) and `7o46` (re-point
 the fixture once it lands).
 
+> **Superseded 2026-09-01.** heti settled this on 2026-08-28 in `189ade0`, and did it the way this section asked for rather than the way it warned against: `_ACDC_ILKS` gained `acg`, and `_aggregated` was added alongside, enforcing that an aggregate derives the AGID it presents itself under — a check keripy does *not* make, because an ACDC's SAID is computed over its most compact form and so does not cover the label a disclosure presents. This repo's pin moved to `bee476f` in `dff495d`, so the refusal quoted above no longer happens here.
+>
+> One thing this section did not anticipate, and it is why `7o46` did not simply fall out of the pin bump: **heti verifies aggregates but does not issue them.** `Registry.issue` builds `messaging.acdcmap` and nothing else, so there is no heti API that mints an `acg`. The real `sedi-age` schema requires `rd`, so it wants a registry it cannot yet be issued into. The path taken instead is the one heti's own suite uses to test this: build the aggregate with keripy's `Aggor(makify=True)` and `acdcagg`, anchor it directly in the issuer's KEL with `facet.anchor(seals=({"d": acdc.said},))`, and verify it registry-lessly to the `anchored` state. That gives a real KERI-verified aggregate without a registry, at the cost of a fixture whose schema is `sedi-age`-shaped rather than `sedi-age` itself.
+
 **Fallback if M1 says no:** heti's own GCD 3.0.0 end-to-end chain (`tests/produce/test_end_to_end.py`,
 the `life` fixture) is a real, verified, witnessed credential. The mint does not care what the
 attributes mean, so the pipeline can be proved on GCD and re-pointed at `sedi-age` when heti grows

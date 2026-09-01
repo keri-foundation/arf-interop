@@ -408,6 +408,87 @@ def _strip_genus(pinned: bytes) -> bytes:
     return pinned[marker:] if marker >= 0 else pinned
 
 
+def _aggregate_schema_raw() -> bytes:
+    """A schema over the ``A`` section rather than the ``a`` one.
+
+    Shaped like `bakobo/schema`'s ``sedi-age`` and deliberately not equal to it: the published
+    schema requires ``rd``, a registry id, and heti cannot issue an aggregate into a registry
+    (`this.i` @o2rwvtrb). ``e`` and ``r`` are admitted because an ``acg`` is a fixed-field ACDC and
+    therefore always carries them, empty.
+    """
+    from keri.core import scheming
+
+    return scheming.Schemer(sed={
+        "$id": "",
+        "title": "SEDI age attestation, shaped for a directly-anchored source",
+        "type": "object",
+        "properties": {
+            "A": {"type": "array"},
+            "e": {"type": ["object", "string"]},
+            "r": {"type": ["object", "string"]},
+        },
+        "required": ["A"],
+    }).raw
+
+
+AGGREGATE_SCHEMA_RAW = _aggregate_schema_raw()
+
+
+@pytest.fixture
+async def issued_aggregate(lockbox):
+    """A real ACDC v2 aggregate, anchored in its issuer's KEL and verifiable by heti.
+
+    The claim names are `sedi-age`'s own -- ``ageOver21``, ``asOf`` -- because
+    ``disclosures.CLAIM_NAMES`` is a closed map and a fixture spelling them differently would
+    exercise the refusal rather than the path.
+
+    Element 0 is the AGID placeholder and element 1 carries the issuee, which is the layout
+    keripy's own SEDI worked example uses. Every block gets its own ``u`` nonce, and those nonces
+    are what become disclosure salts downstream -- the property @a575agir wants and the attribute
+    path cannot give.
+
+    Anchored directly rather than issued into a registry: heti verifies aggregates and does not
+    mint them (@o2rwvtrb). ``facet.anchor`` with a bare digest seal is how heti's own suite
+    exercises this, and it verifies to the ``anchored`` state.
+    """
+    from keri.acdc.messaging import acdcagg
+    from keri.core import Noncer, serdering
+    from keri.core.mapping import Aggor
+    from keri.kering import Kinds
+
+    issuer = await lockbox.mint(witnesses=(), toad=0)
+    holder = await lockbox.mint(witnesses=(), toad=0)
+    schema = lockbox.learn_schema(raw=AGGREGATE_SCHEMA_RAW)
+
+    elements = [
+        "",
+        dict(d="", u=Noncer().qb64, i=holder.aid),
+        dict(d="", u=Noncer().qb64, asOf="2026-07-14"),
+        dict(d="", u=Noncer().qb64, ageOver18=True),
+        dict(d="", u=Noncer().qb64, ageOver21=True),
+        dict(d="", u=Noncer().qb64, ageOver65=False),
+    ]
+    aggor = Aggor(ael=elements, makify=True, kind=Kinds.json)
+    acdc = acdcagg(israid=issuer.aid, schema=schema, aggregate=aggor.ael, kind=Kinds.json)
+    await issuer.anchor(seals=({"d": acdc.said},))
+
+    pinned = _genus_pin() + acdc.raw
+    said = serdering.SerderACDC(raw=acdc.raw).said
+    return _IssuedCredential(acdc=pinned, tel=None, said=said)
+
+
+def _genus_pin() -> bytes:
+    """The CESR genus-version counter heti's own artifacts open with.
+
+    Taken from keripy rather than written as a literal, so a genus bump is a rebuild here instead
+    of a mystery about why a fixture stopped parsing.
+    """
+    from keri.core import Counter
+    from keri.kering import Version
+
+    return bytes(Counter.makeGVC(version=Version))
+
+
 class _Bridge:
     """The bridging party: a lockbox that verifies, and a KERI-governed signer that mints."""
 

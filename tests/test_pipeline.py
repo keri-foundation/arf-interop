@@ -6,12 +6,17 @@ and the result is minted and verified. Nothing here trusts an unverified credent
 fail-closed posture the whole bridging-party design rests on -- an unverifiable source means no
 derivative, not a derivative with a caveat.
 
-The fixture is a heti-issued attribute-map credential rather than the SEDI age aggregate. heti's
-verifier accepts ``Ilks.acm`` and ``Ilks.act`` only, so an ACDC v2 aggregate is refused as not an
-ACDC at all, and widening that tuple is not a one-line change to make on the way past (ticks 5uf2,
-7o46). What the aggregate would buy is carrying the issuer's own per-claim nonces through as
-disclosure salts; an attribute block has one nonce for the whole block, so the mint generates
-salts instead. That difference is real and is asserted below rather than hidden.
+Both source shapes are exercised here, and they are not equally good. An ACDC v2 aggregate carries
+a nonce per blinded block, so a disclosure's salt is one the issuer already committed to; an
+attribute map has one nonce for the whole block, so the mint generates salts instead and cannot
+promise the same thing. `this.i` @a575agir holds why, and the difference is asserted below rather
+than described.
+
+The aggregate fixture is `sedi-age`-shaped rather than `sedi-age` itself, and is anchored directly
+in its issuer's KEL rather than issued into a registry. heti verifies ACDC v2 aggregates as of
+`bee476f` but does not issue them, and the published schema requires a registry id (`this.i`
+@o2rwvtrb). What that costs is revocation at the source, which is recorded there rather than
+discovered here.
 """
 
 import datetime
@@ -143,7 +148,7 @@ async def test_a_compact_credential_has_nothing_to_disclose(issued_credential, b
     """
     from keri.core import serdering
 
-    from arf_interop.pipeline import _attributes
+    from arf_interop.pipeline import _section
 
     marker = issued_credential.acdc.find(b'{"v":"ACDC')
     sad = serdering.SerderACDC(raw=issued_credential.acdc[marker:]).sad
@@ -154,4 +159,96 @@ async def test_a_compact_credential_has_nothing_to_disclose(issued_credential, b
     compact = serdering.SerderACDC(sad=sad, makify=True).raw
 
     with raises_code(errors.COMPACT_ATTRIBUTES):
-        _attributes(compact)
+        _section(compact)
+
+
+# --- M1-2: the aggregate path, where the salts are the issuer's own (this.i @a575agir, @o2rwvtrb) ---
+
+async def test_an_aggregate_source_becomes_an_attestation(issued_aggregate, bridge):
+    """The path this repo wanted from the start, and could not have until heti verified `acg`.
+
+    Registry-less: the source is anchored directly in its issuer's KEL, which is what heti can
+    verify and what it cannot issue (@o2rwvtrb). ``tel`` is therefore absent rather than empty.
+    """
+    token = await derive_from_acdc(
+        acdc=issued_aggregate.acdc, tel=issued_aggregate.tel,
+        bridge=bridge, vct="urn:bakobo:sedi-age", issuer="https://bakobo.test",
+        issued_at=ISSUED, lifetime=datetime.timedelta(minutes=5),
+    )
+
+    verdict = verify_eaa(token=token, anchors=[bridge.anchor], now=SOON)
+    assert verdict.claims["vct"] == "urn:bakobo:sedi-age"
+    assert verdict.claims["age_over_21"] is True
+    assert verdict.claims["age_over_65"] is False
+    assert verdict.claims["as_of"] == "2026-07-14"
+    assert verdict.claims["source_said"] == issued_aggregate.said
+
+
+async def test_the_salts_are_the_issuers_own_nonces(issued_aggregate, bridge):
+    """The whole reason to prefer the aggregate, asserted rather than assumed.
+
+    Each disclosure's salt is the ``u`` of the block it came from, so the digest in ``_sd`` is a
+    function of a nonce the issuer committed to when it built the aggregate. A derivative
+    therefore cannot assert a blinding the source never made -- which is exactly what the
+    attribute path, minting its own salts, has no way to promise.
+    """
+    from keri.core import serdering
+
+    from arf_interop.disclosures import disclosures_from_aggregate
+    from arf_interop.pipeline import _section
+
+    body = issued_aggregate.acdc[issued_aggregate.acdc.find(b'{"v":"ACDC'):]
+    section = serdering.SerderACDC(raw=body).sad["A"]
+    committed = {block["u"] for block in section[1:] if isinstance(block, dict)}
+
+    found = disclosures_from_aggregate(_section(issued_aggregate.acdc))
+
+    assert found, "the fixture discloses something"
+    assert {item.salt for item in found} <= committed
+    assert all(item.salt in committed for item in found)
+
+
+async def test_two_derivations_of_an_aggregate_share_their_digests(issued_aggregate, bridge):
+    """The cost of carrying the issuer's nonces, stated where somebody will trip over it.
+
+    Fresh salts make two derivatives of one attribute credential unlinkable by their ``_sd``
+    entries. Aggregate salts are the issuer's, so they do not change between derivations and two
+    presentations of the same source ARE linkable to each other by digest. That is inherent to
+    committing to the issuer's blinding rather than a defect here, and it is the trade @a575agir
+    accepts -- but it is a real correlation surface and a caller presenting twice should know.
+    """
+    first = await derive_from_acdc(
+        acdc=issued_aggregate.acdc, tel=issued_aggregate.tel, bridge=bridge,
+        vct="urn:bakobo:sedi-age", issuer="https://bakobo.test",
+        issued_at=ISSUED, lifetime=datetime.timedelta(minutes=5),
+    )
+    second = await derive_from_acdc(
+        acdc=issued_aggregate.acdc, tel=issued_aggregate.tel, bridge=bridge,
+        vct="urn:bakobo:sedi-age", issuer="https://bakobo.test",
+        issued_at=ISSUED, lifetime=datetime.timedelta(minutes=5),
+    )
+
+    assert first.split("~")[1:] == second.split("~")[1:], (
+        "the issuer's nonces do not change, so the disclosures do not either"
+    )
+
+
+async def test_a_compact_aggregate_has_nothing_to_disclose(issued_aggregate, raises_code):
+    """The same refusal from the other section, because compaction is one obstacle not two.
+
+    A compact aggregate is its AGID as a bare string: a legal ACDC, fully verifiable, and with no
+    blocks behind it to derive anything from. It earns the same code as a compact attribute map
+    rather than one of its own -- Bakobo codes name the obstacle, and the obstacle here is that
+    the payload is withheld, not which letter the section is spelled with.
+    """
+    from keri.core import serdering
+
+    from arf_interop.pipeline import _section
+
+    marker = issued_aggregate.acdc.find(b'{"v":"ACDC')
+    sad = serdering.SerderACDC(raw=issued_aggregate.acdc[marker:]).sad
+    sad["A"] = sad["A"][0]  # the AGID alone, which is exactly what compaction leaves
+    compact = serdering.SerderACDC(sad=sad, makify=True).raw
+
+    with raises_code(errors.COMPACT_ATTRIBUTES):
+        _section(compact)
