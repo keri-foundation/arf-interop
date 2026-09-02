@@ -44,7 +44,7 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         wrong rather than us.
       children:
         The outbound oracle must read the EU profile, and its freshness is enforced = decision:
-          id: sc67n9go
+          id: ecnja3ub
           why: >
             @olymsor is satisfied in letter and not in substance. The IETF reference verifier does
             accept a token this repo minted (tests/test_oracle.py), but it is handed the issuer key

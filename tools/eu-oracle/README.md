@@ -1,6 +1,6 @@
 # The EU-profile outbound oracle
 
-The Commission's own SD-JWT VC library, wrapped in a CLI so that a Python test suite can put a token to it and read the answer. `this.i` @sc67n9go holds the reasoning; this file is how to run it and what it does and does not prove.
+The Commission's own SD-JWT VC library, wrapped in a CLI so that a Python test suite can put a token to it and read the answer. `this.i` @ecnja3ub holds the reasoning; this file is how to run it and what it does and does not prove.
 
 ## Running it
 

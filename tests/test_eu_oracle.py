@@ -1,6 +1,6 @@
 """The outbound oracle, read by an EU-authored verifier rather than by the IETF reference one.
 
-`this.i` @sc67n9go. `test_oracle.py` already proves an implementation nobody here wrote accepts
+`this.i` @ecnja3ub. `test_oracle.py` already proves an implementation nobody here wrote accepts
 what the mint emits, but it proves it about the SD-JWT core only: that verifier is handed the
 issuer key through a callback, so ``x5c``, the chain, ``typ``, ``vct`` and ``status`` are all
 invisible to it. Those are the parts a European relying party actually judges, and they are the
@@ -51,7 +51,7 @@ BINARY = HARNESS / "build" / "install" / "eu-oracle" / "bin" / "eu-oracle"
 ATTESTATION = HARNESS / "attestation.json"
 
 MAX_ATTESTATION_AGE = datetime.timedelta(days=90)
-"""How long a local pass is allowed to stand before CI calls it stale (`this.i` @sc67n9go).
+"""How long a local pass is allowed to stand before CI calls it stale (`this.i` @ecnja3ub).
 
 Ninety days is a judgement, not a derivation: long enough that nobody is re-running a JVM build
 every week, short enough that a drift between the mint and the EU profile cannot survive a release
@@ -164,7 +164,7 @@ def _ask_the_oracle(*, token: str, anchor) -> tuple[int, dict]:
 
 @needs_harness
 def test_the_eu_library_accepts_a_token_we_minted(signer):
-    """The claim @sc67n9go exists to make: an EU-authored verifier accepts what the mint emits.
+    """The claim @ecnja3ub exists to make: an EU-authored verifier accepts what the mint emits.
 
     On success this writes the attestation, because a pass that leaves no trace is a pass CI cannot
     see. The file is committed.
@@ -248,7 +248,7 @@ def test_the_eu_library_refuses_a_chain_that_does_not_reach_the_anchor(signer):
 def test_the_oracle_attestation_has_not_gone_stale():
     """The one test here that always runs, and the reason the manual gate is still a gate.
 
-    The oracle needs a JVM and a Maven fetch, so it does not run in CI (`this.i` @sc67n9go). That
+    The oracle needs a JVM and a Maven fetch, so it does not run in CI (`this.i` @ecnja3ub). That
     trade is only honest if forgetting it is noisy: this fails once the recorded pass is older than
     ninety days, which turns "nobody has checked in a quarter" into a red build rather than into
     silence.
@@ -265,7 +265,7 @@ def test_the_oracle_attestation_has_not_gone_stale():
     assert age <= MAX_ATTESTATION_AGE, (
         f"the EU oracle last passed {age.days} days ago, at commit {recorded['commit']} against"
         f" {recorded['library']}. Nothing is necessarily broken -- but nothing has checked that the"
-        f" mint still satisfies an EU verifier since then, which is the claim `this.i` @sc67n9go"
+        f" mint still satisfies an EU verifier since then, which is the claim `this.i` @ecnja3ub"
         f" makes. Re-run it: cd {HARNESS.relative_to(ROOT)} && ./gradlew installDist &&"
         " uv run pytest tests/test_eu_oracle.py"
     )

@@ -28,7 +28,7 @@ The EU's own reference verifier is unreachable — `verifier-backend.eudiw.dev` 
 
 Budget it as more than the day the old text promised. It needs a JVM or Swift toolchain, a build, and a harness to carry tokens across the language boundary. It is still the only item here that could falsify something.
 
-**Done, 2026-08-31** — `tools/eu-oracle/` and `tests/test_eu_oracle.py`, `this.i` @sc67n9go. `eudi-lib-jvm-sdjwt-kt:0.20.1` accepts a token this repo minted: framing, `typ`, the disclosure digests, and the issuer signature taken from the leaf of our own `x5c`. It runs on demand rather than in CI, and a pass writes a committed attestation that a always-running test ages out at ninety days, so forgetting it reddens the build instead of passing unnoticed.
+**Done, 2026-08-31** — `tools/eu-oracle/` and `tests/test_eu_oracle.py`, `this.i` @ecnja3ub. `eudi-lib-jvm-sdjwt-kt:0.20.1` accepts a token this repo minted: framing, `typ`, the disclosure digests, and the issuer signature taken from the leaf of our own `x5c`. It runs on demand rather than in CI, and a pass writes a committed attestation that a always-running test ages out at ninety days, so forgetting it reddens the build instead of passing unnoticed.
 
 Three things came out differently from the plan, and the first changes what the oracle is worth.
 

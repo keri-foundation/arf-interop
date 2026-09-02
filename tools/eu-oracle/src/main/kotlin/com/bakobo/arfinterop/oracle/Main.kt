@@ -1,5 +1,5 @@
 /*
- * The outbound oracle for arf-interop (this.i @sc67n9go).
+ * The outbound oracle for arf-interop (this.i @ecnja3ub).
  *
  * Reads one verification job as JSON on stdin, puts the token to the Commission's own SD-JWT VC
  * library, and writes the verdict as JSON on stdout.
