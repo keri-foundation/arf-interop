@@ -399,13 +399,12 @@ async def issued_credential(lockbox):
 
     from keri.core import serdering
 
-    said = serdering.SerderACDC(raw=_strip_genus(issuance.acdc)).said
+    from arf_interop.pipeline import strip_genus
+
+    said = serdering.SerderACDC(raw=strip_genus(issuance.acdc)).said
     return _IssuedCredential(acdc=issuance.acdc, tel=issuance.chain, said=said)
 
 
-def _strip_genus(pinned: bytes) -> bytes:
-    marker = pinned.find(b'{"v":"ACDC')
-    return pinned[marker:] if marker >= 0 else pinned
 
 
 def _aggregate_schema_raw() -> bytes:

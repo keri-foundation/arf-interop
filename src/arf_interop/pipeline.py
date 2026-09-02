@@ -46,6 +46,28 @@ def _salt() -> str:
     return urlsafe_b64encode(secrets.token_bytes(SALT_BYTES)).rstrip(b"=").decode("ascii")
 
 
+def strip_genus(pinned: bytes) -> bytes:
+    """The ACDC body, with any CESR genus-version counter ahead of it removed.
+
+    heti accepts a credential genus-pinned or bare and hands back whichever it was given, so
+    anything reading the bytes afterwards has to cope with both. Public and in one place because
+    this repo had grown four copies of the same two lines — one here and three in the suite — and
+    a rule about where a payload begins is not a thing to re-derive per call site.
+
+    The guard is load-bearing rather than defensive noise: ``bytes.find`` returns -1 when the
+    marker is absent, and ``pinned[-1:]`` is the last byte rather than the whole thing — so
+    dropping it turns "no genus pin here" into a one-byte payload that fails much further
+    downstream, where nothing points back to this decision.
+
+    Ideally heti would not make anyone do this. It has already parsed the credential by the time
+    it returns a verdict, and an ``AcdcVerdict`` that surfaced the parse the way it already
+    surfaces ``rules`` as text would delete this function from every consumer at once. Raised
+    there rather than worked around further (heti tick ``76zz``'s smaller sibling).
+    """
+    marker = pinned.find(b'{"v":"ACDC')
+    return pinned[marker:] if marker >= 0 else pinned
+
+
 def disclosures_from_attributes(block: dict) -> tuple[Disclosure, ...]:
     """Map an ACDC attribute block to disclosures, minting a salt for each claim.
 
@@ -117,12 +139,7 @@ def _section(acdc: bytes) -> dict | list:
     payload is withheld and there is nothing to derive from — and Bakobo codes classify by the
     obstacle rather than by which field it was noticed in.
     """
-    marker = acdc.find(b'{"v":"ACDC')
-    # The guard is load-bearing rather than defensive noise: bytes.find returns -1 when the marker
-    # is absent, and acdc[-1:] is the last byte rather than the whole thing -- so dropping it turns
-    # "no genus pin here" into a one-byte payload that fails much further downstream.
-    body = acdc[marker:] if marker >= 0 else acdc
-    sad = serdering.SerderACDC(raw=body).sad
+    sad = serdering.SerderACDC(raw=strip_genus(acdc)).sad
 
     if "A" in sad:
         aggregate = sad["A"]

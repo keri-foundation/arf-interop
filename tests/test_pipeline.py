@@ -148,10 +148,9 @@ async def test_a_compact_credential_has_nothing_to_disclose(issued_credential, b
     """
     from keri.core import serdering
 
-    from arf_interop.pipeline import _section
+    from arf_interop.pipeline import _section, strip_genus
 
-    marker = issued_credential.acdc.find(b'{"v":"ACDC')
-    sad = serdering.SerderACDC(raw=issued_credential.acdc[marker:]).sad
+    sad = serdering.SerderACDC(raw=strip_genus(issued_credential.acdc)).sad
     # Compaction replaces the expanded block with its SAID, which is a legal ACDC. Rebuilt through
     # the serder rather than re-serialized by hand, because the version string carries the size
     # and editing the body without it produces bytes nothing can parse.
@@ -195,10 +194,9 @@ async def test_the_salts_are_the_issuers_own_nonces(issued_aggregate, bridge):
     from keri.core import serdering
 
     from arf_interop.disclosures import disclosures_from_aggregate
-    from arf_interop.pipeline import _section
+    from arf_interop.pipeline import _section, strip_genus
 
-    body = issued_aggregate.acdc[issued_aggregate.acdc.find(b'{"v":"ACDC'):]
-    section = serdering.SerderACDC(raw=body).sad["A"]
+    section = serdering.SerderACDC(raw=strip_genus(issued_aggregate.acdc)).sad["A"]
     committed = {block["u"] for block in section[1:] if isinstance(block, dict)}
 
     found = disclosures_from_aggregate(_section(issued_aggregate.acdc))
@@ -243,10 +241,9 @@ async def test_a_compact_aggregate_has_nothing_to_disclose(issued_aggregate, rai
     """
     from keri.core import serdering
 
-    from arf_interop.pipeline import _section
+    from arf_interop.pipeline import _section, strip_genus
 
-    marker = issued_aggregate.acdc.find(b'{"v":"ACDC')
-    sad = serdering.SerderACDC(raw=issued_aggregate.acdc[marker:]).sad
+    sad = serdering.SerderACDC(raw=strip_genus(issued_aggregate.acdc)).sad
     sad["A"] = sad["A"][0]  # the AGID alone, which is exactly what compaction leaves
     compact = serdering.SerderACDC(sad=sad, makify=True).raw
 
