@@ -142,6 +142,44 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
             reading source_said cannot tell a registry-backed origin from a registry-less one. If
             that distinction ever has to be visible, it belongs in the verdict rather than in the
             token, and it is not built.
+          children:
+            A source whose chain nobody judged is still enough to derive from = decision:
+              id: ozshmvc3
+              why: >
+                bakobo/schema moved sedi-age to a true acg carrying a mandatory E1E identity edge
+                to the holder's sedi-id, and heti is narrowing its blanket EDGE_BEARING refusal to
+                match: verify_acdc will accept a credential whose edges are all E1E, surface the
+                section uninterpreted, and state in the verdict that no far node was resolved and
+                no operator rule was applied. Every other operator keeps refusing by name. So the
+                question this repo has to answer is what to do with a source heti hands back with
+                its chain unjudged.
+                Chose to mint. The claims a derivative carries come from the aggregate the issuer
+                signed directly, and none of them read the edge section; the E1E edge asserts that
+                this credential's issuee is the same subject as a sedi-id's, which is a statement
+                this repo neither propagates nor relies on. Refusing instead would refuse every
+                sedi-age permanently rather than temporarily, because the edge is mandatory in the
+                schema and "unjudged" is the standing state until somebody builds a v2 edge
+                verifier -- heti's own tick 673b measures that there is none anywhere in keripy's
+                v2 stack, so it is a fork-level project and not a wiring job. Fail-closed in name,
+                ship-nothing in practice.
+                The property that makes this safe is not the operator, it is that the aggregate is
+                self-contained: the issuer asserts the age thresholds in blocks it signed, and the
+                far node adds nothing to them. So the guard is mechanical rather than intentional.
+                A test asserts that the sections this repo reads out of an ACDC are exactly the
+                attribute map and the aggregate, and it goes red the day anyone teaches the mint to
+                read an edge. A negative rule with no failing test behind it is the shape of a
+                thing that gets argued, recorded, and silently not built.
+                The other half of the safety is somebody else's: heti refuses the operators that
+                assert delegated authority, so this repo never has to triage an operator and never
+                sees an unchecked I2I. That is a dependency on a neighbouring repo's ruling, not a
+                property of this code, and if heti ever widens its acceptance this decision has to
+                be reopened rather than inherited.
+                Tradeoff, and it is @o2rwvtrb's again in a new place: nothing in the token says the
+                source's chain went unjudged, so a verifier reading source_said cannot tell a
+                derivative whose chain was checked from one where there was nothing to check it
+                with. Also rejected saying so in the token, which would add a claim no European
+                relying party reads today in exchange for a correlator every one of them receives.
+                If it ever has to be visible it belongs in the verdict, same as there.
     Revocation is checked when a caller supplies the list, and reported when it is not = decision:
       id: litpri
       why: >
