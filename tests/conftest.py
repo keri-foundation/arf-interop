@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import pathlib
 
 import pytest
 from cryptography import x509
@@ -407,85 +408,70 @@ async def issued_credential(lockbox):
 
 
 
-def _aggregate_schema_raw() -> bytes:
-    """A schema over the ``A`` section rather than the ``a`` one.
+SEDI_AGE_SCHEMA_RAW = (pathlib.Path(__file__).parent / "vectors/sedi-age.schema.json").read_bytes()
+"""`bakobo/schema`'s published `sedi-age`, vendored verbatim. Provenance: ``vectors/README.md``."""
 
-    Shaped like `bakobo/schema`'s ``sedi-age`` and deliberately not equal to it: the published
-    schema requires ``rd``, a registry id, and heti cannot issue an aggregate into a registry
-    (`this.i` @o2rwvtrb). ``e`` and ``r`` are admitted because an ``acg`` is a fixed-field ACDC and
-    therefore always carries them, empty.
-    """
-    from keri.core import scheming
+SEDI_RULES = "EA5O9z0TB932sm8kJIVdAIpwLpEWRWC5--VNS5r69frn"
+"""The SAID of the SEDI governance framework, `bakobo/schema` ``sedi-id/rules.json`` at afd25af.
 
-    return scheming.Schemer(sed={
-        "$id": "",
-        "title": "SEDI age attestation, shaped for a directly-anchored source",
-        "type": "object",
-        "properties": {
-            "A": {"type": "array"},
-            "e": {"type": ["object", "string"]},
-            "r": {"type": ["object", "string"]},
-        },
-        "required": ["A"],
-    }).raw
+``sedi-age`` types ``r`` as a bare SAID rather than a rule block, so the credential names the
+framework and carries none of its text. Nothing here resolves it and nothing should: heti surfaces
+rules and never interprets them (heti @3pszqp), which is the same posture this repo takes toward
+the edge (@ozshmvc3).
+"""
 
-
-AGGREGATE_SCHEMA_RAW = _aggregate_schema_raw()
+SEDI_ID_SCHEMA = "EMZtIHLNTVmFfzKXGC1Qvwza37mNqaxLh0bU7zjQyJHS"
+"""The SAID of ``sedi-id``'s schema, which the age attestation's edge names as its far node's."""
 
 
 @pytest.fixture
 async def issued_aggregate(lockbox):
-    """A real ACDC v2 aggregate, anchored in its issuer's KEL and verifiable by heti.
+    """A real `sedi-age`: an ``acg`` issued into a registry by heti, against the published schema.
 
-    The claim names are `sedi-age`'s own -- ``ageOver21``, ``asOf`` -- because
+    Issued rather than assembled. heti owns aggregate issuance and the holder-side reduction
+    (heti @4trv8p9d, @4wyvymuw), so the blocks here are claim content and heti supplies every piece
+    of structure -- the block SAIDs, the per-block nonces, the issuee block at element 1, and the
+    edge section's own ``d`` and ``u``. A fixture that saidified any of that would be a second copy
+    of credential assembly living in a consumer's tests, which is the defect heti's ``~76zz`` named
+    and this fixture used to be an instance of.
+
+    The claim names are the schema's own -- ``ageOver21``, ``asOf`` -- because
     ``disclosures.CLAIM_NAMES`` is a closed map and a fixture spelling them differently would
     exercise the refusal rather than the path.
 
-    Element 0 is the AGID placeholder and element 1 carries the issuee, which is the layout
-    keripy's own SEDI worked example uses. Every block gets its own ``u`` nonce, and those nonces
-    are what become disclosure salts downstream -- the property @a575agir wants and the attribute
-    path cannot give.
+    The edge's far node is a literal, not a `sedi-id` this fixture mints first. heti resolves no
+    far node and says so in ``unwalked_edges`` (heti @7glgxqpp), so issuing a real one would assert
+    a binding nothing checks -- and @ozshmvc3 records that nothing in the derivative reads the edge
+    anyway. heti's own suite uses a literal for the same reason.
 
-    Anchored directly rather than issued into a registry: heti verifies aggregates and does not
-    mint them (@o2rwvtrb). ``facet.anchor`` with a bare digest seal is how heti's own suite
-    exercises this, and it verifies to the ``anchored`` state.
+    Registry-backed, so the source vets to ``issued`` with a mutual binding and can be revoked.
+    That is @o2rwvtrb's premise now, and the inverse of what it said while heti could verify an
+    aggregate without issuing one.
     """
-    from keri.acdc.messaging import acdcagg
-    from keri.core import Noncer, serdering
-    from keri.core.mapping import Aggor
-    from keri.kering import Kinds
+    from keri.core import serdering
+
+    from arf_interop.pipeline import strip_genus
 
     issuer = await lockbox.mint(witnesses=(), toad=0)
     holder = await lockbox.mint(witnesses=(), toad=0)
-    schema = lockbox.learn_schema(raw=AGGREGATE_SCHEMA_RAW)
+    schema = lockbox.learn_schema(raw=SEDI_AGE_SCHEMA_RAW)
+    reg = await issuer.create_registry()
 
-    elements = [
-        "",
-        dict(d="", u=Noncer().qb64, i=holder.aid),
-        dict(d="", u=Noncer().qb64, asOf="2026-07-14"),
-        dict(d="", u=Noncer().qb64, ageOver18=True),
-        dict(d="", u=Noncer().qb64, ageOver21=True),
-        dict(d="", u=Noncer().qb64, ageOver65=False),
-    ]
-    aggor = Aggor(ael=elements, makify=True, kind=Kinds.json)
-    acdc = acdcagg(israid=issuer.aid, schema=schema, aggregate=aggor.ael, kind=Kinds.json)
-    await issuer.anchor(seals=({"d": acdc.said},))
+    issuance = await reg.issue(
+        schema=schema,
+        aggregate=[
+            {"asOf": "2026-07-14"},
+            {"ageOver18": True},
+            {"ageOver21": True},
+            {"ageOver65": False},
+        ],
+        issuee=holder.aid,
+        edge={"identity": {"n": "E" + "A" * 43, "s": SEDI_ID_SCHEMA, "o": "E1E"}},
+        rules=SEDI_RULES,
+    )
 
-    pinned = _genus_pin() + acdc.raw
-    said = serdering.SerderACDC(raw=acdc.raw).said
-    return _IssuedCredential(acdc=pinned, tel=None, said=said)
-
-
-def _genus_pin() -> bytes:
-    """The CESR genus-version counter heti's own artifacts open with.
-
-    Taken from keripy rather than written as a literal, so a genus bump is a rebuild here instead
-    of a mystery about why a fixture stopped parsing.
-    """
-    from keri.core import Counter
-    from keri.kering import Version
-
-    return bytes(Counter.makeGVC(version=Version))
+    said = serdering.SerderACDC(raw=strip_genus(issuance.acdc)).said
+    return _IssuedCredential(acdc=issuance.acdc, tel=issuance.chain, said=said)
 
 
 class _Bridge:

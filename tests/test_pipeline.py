@@ -12,11 +12,11 @@ attribute map has one nonce for the whole block, so the mint generates salts ins
 promise the same thing. `this.i` @a575agir holds why, and the difference is asserted below rather
 than described.
 
-The aggregate fixture is `sedi-age`-shaped rather than `sedi-age` itself, and is anchored directly
-in its issuer's KEL rather than issued into a registry. heti verifies ACDC v2 aggregates as of
-`bee476f` but does not issue them, and the published schema requires a registry id (`this.i`
-@o2rwvtrb). What that costs is revocation at the source, which is recorded there rather than
-discovered here.
+The aggregate fixture is `bakobo/schema`'s published `sedi-age`, issued into a registry by heti as
+an `acg` with an E1E edge. It was a `sedi-age`-shaped stand-in anchored directly in its issuer's
+KEL for as long as heti could verify an aggregate without issuing one; that cost revocation at the
+source, and the cost is gone with the stand-in (`this.i` @o2rwvtrb). The edge rides along unwalked,
+and nothing here reads it (@ozshmvc3).
 """
 
 import datetime
@@ -164,10 +164,11 @@ async def test_a_compact_credential_has_nothing_to_disclose(issued_credential, b
 # --- M1-2: the aggregate path, where the salts are the issuer's own (this.i @a575agir, @o2rwvtrb) ---
 
 async def test_an_aggregate_source_becomes_an_attestation(issued_aggregate, bridge):
-    """The path this repo wanted from the start, and could not have until heti verified `acg`.
+    """The path this repo wanted from the start, and now takes against the published schema.
 
-    Registry-less: the source is anchored directly in its issuer's KEL, which is what heti can
-    verify and what it cannot issue (@o2rwvtrb). ``tel`` is therefore absent rather than empty.
+    The source is a real `sedi-age`: an ``acg`` heti issued into a registry, so it carries a TEL,
+    vets to ``issued``, and can be revoked (@o2rwvtrb). It was registry-less for as long as heti
+    could verify an aggregate without issuing one, and that stand-in is gone rather than kept.
     """
     token = await derive_from_acdc(
         acdc=issued_aggregate.acdc, tel=issued_aggregate.tel,

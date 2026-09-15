@@ -59,3 +59,21 @@ Neither revocation is our signer, so the real list can only prove the passing ca
 is built in the `revoked_issuer` fixture. **Its window is two days wide**, so the CRL tests pin
 `now` to 2026-08-28T12:00Z rather than reusing the vectors' own instant — the same discipline, for
 a much narrower window.
+
+
+## `sedi-age.schema.json`
+
+The published SEDI age attestation schema, copied verbatim from `bakobo/schema` at `afd25af`
+(2026-09-15), where its SAID is `EBaOk8MWJv-mMOer7VySiiPMqBZbzLW7FQsZJR-lGCfu`.
+
+Here for the same reason the EU credentials are: a schema this repo did not write, so the mint is
+proved against the artifact bakobo actually publishes rather than against a local copy shaped to
+suit it. The suite used to carry exactly such a copy — a `sedi-age`-shaped schema, deliberately not
+equal to the published one because nothing in the estate could issue against that (`this.i`
+@o2rwvtrb, now rewritten). Two schemas that drift apart is the defect heti's `~76zz` named, and a
+vendored copy is how this one is kept honest: it is bytes from the other repo, not a reconstruction.
+
+Vendored rather than read from a sibling checkout so the suite is hermetic, and pinned to a commit
+for the reason `pyproject.toml` pins heti — a correctness claim is about a specific substrate. When
+`bakobo/schema` changes the schema, its SAID changes with it, so a stale copy here announces itself
+as a SAID mismatch rather than passing quietly.

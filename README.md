@@ -33,11 +33,12 @@ Three documents, in the order to read them:
 - [`docs/plan.md`](docs/plan.md) — the original milestone sequence. Kept as the record of why
   things are in this order; **it no longer describes the codebase.**
 
-The mint's source fixture is a `sedi-age`-shaped aggregate rather than a `sedi-age` credential
-proper. heti verifies ACDC v2 aggregates as of `bee476f` (tick `5uf2` is answered), but it does not
-*issue* them — `Registry.issue` builds an attribute map only — and the published `sedi-age` schema
-requires a registry id. So the aggregate is built with keripy and anchored directly in the issuer's
-KEL, which is how heti's own suite exercises the same path (tick `7o46`).
+The mint's source fixture is a `sedi-age` credential proper, issued by heti against the schema
+`bakobo/schema` publishes: an `acg` in a registry, carrying an E1E identity edge that heti surfaces
+without walking. It was a `sedi-age`-*shaped* stand-in, assembled with keripy and anchored directly
+in the issuer's KEL, for as long as heti could verify an ACDC v2 aggregate without issuing one.
+heti's `e4ed997` closed that gap, and the stand-in is deleted rather than kept as a second path
+(`this.i` @o2rwvtrb).
 
 ## What decided the shape of this
 
