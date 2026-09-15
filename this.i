@@ -119,29 +119,36 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         beyond the SEDI fixture -- recorded because the attribute path currently looks like the
         normal one and is in fact the weaker one.
       children:
-        A source anchored directly in its issuer's KEL is enough to derive from = decision:
+        The source is a registry-backed aggregate, and the direct anchor was a stand-in = decision:
           id: o2rwvtrb
           why: >
-            The aggregate path could not be built while heti refused Ilks.acg. heti now verifies
-            aggregates, and it still does not issue them -- Registry.issue builds an attribute map
-            and nothing else, and the published sedi-age schema requires a registry id it therefore
-            cannot be issued into. The way through is the one heti's own suite uses: build the
-            aggregate with keripy, anchor it in the issuer's KEL with a bare digest seal, and let
-            heti verify it registry-lessly to the "anchored" state.
-            That means accepting a source with no registry, so this is a decision and not a
-            mechanism. What is given up is revocation at the source: a registry-backed ACDC can be
-            revoked and a directly-anchored one cannot, so the only thing standing between a
-            withdrawn claim and a live derivative is the derivative's own expiry. Chose to accept
-            it because @oaop5pts already put the whole revocation posture on the lifetime ceiling
-            rather than on a status list, so a direct source weakens a defence this repo had
-            deliberately not been leaning on. Rejected waiting for heti to grow aggregate issuance,
-            which would park the better of the two salt paths behind another repo's roadmap while
-            the weaker one kept looking like the normal one.
-            Tradeoff, and it is not small: a derivative from a direct source is unrevokable for its
-            whole life, and nothing in the token says which kind of source it came from. A verifier
-            reading source_said cannot tell a registry-backed origin from a registry-less one. If
-            that distinction ever has to be visible, it belongs in the verdict rather than in the
-            token, and it is not built.
+            This node used to say the opposite, and the reasoning is kept because the shape of the
+            stand-in is still the thing a reader will trip over in the history. The aggregate path
+            could not be built while heti verified Ilks.acg without issuing one: Registry.issue
+            built an attribute map and nothing else, so the way through was keripy's own -- build
+            the aggregate by hand, anchor it in the issuer's KEL with a bare digest seal, and let
+            heti verify it registry-lessly to the "anchored" state. That bought the better of the
+            two salt paths at the price of revocation at the source, on the reasoning that
+            @oaop5pts had already put the whole revocation posture on the lifetime ceiling, so a
+            direct source weakened a defence this repo was deliberately not leaning on.
+            That price is no longer charged. heti issues an aggregate as an acg into a registry,
+            the published sedi-age validates it, and a source now vets to "issued" with a mutual
+            binding -- measured end to end against heti e4ed997 before this was written, not
+            inferred from its release notes. So the source is revocable again, the stand-in is
+            deleted rather than kept as a second path, and the tradeoff this node accepted is
+            retired: there is no longer a derivative that is unrevokable for its whole life, and
+            no longer a source_said whose origin a verifier cannot classify.
+            What does NOT change is the posture. heti refuses a revoked credential at derivation
+            (ACDC_REVOKED), so a revocation before the mint already stops it; a revocation after
+            the mint is still answered by the lifetime ceiling and not by a status list, which is
+            @oaop5pts's ruling and is untouched by the source becoming revocable. Rejected
+            re-opening that here, because "the source can now be revoked" is a fact about the
+            source and not an argument about how long a derivative should live.
+            Tradeoff, smaller than the one it replaces: this repo now depends on heti's issuance
+            surface rather than on keripy's builders, so a change to Registry.issue reaches the
+            fixture directly. That is the right direction -- credential assembly living in a
+            consumer's test fixtures was the defect heti's ~76zz named -- but it is a coupling
+            where there was none.
           children:
             A source whose chain nobody judged is still enough to derive from = decision:
               id: ozshmvc3
