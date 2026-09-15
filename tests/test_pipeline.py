@@ -184,6 +184,40 @@ async def test_an_aggregate_source_becomes_an_attestation(issued_aggregate, brid
     assert verdict.claims["source_said"] == issued_aggregate.said
 
 
+async def test_a_reduced_source_mints_a_reduced_derivative(issued_aggregate, bridge):
+    """A holder can withhold at the source, and the mint never sees what was withheld.
+
+    heti's ``produce.disclose`` reduces the credential itself: withheld blocks travel as their
+    bare SAIDs and the ACDC keeps its own SAID, so the same TEL and issuer signature stand behind
+    the reduction. Handing that to the mint needs no argument here -- a bare SAID is not a block,
+    so it yields no disclosure -- and this row pins that, because the alternative reading is that
+    a reduced source quietly mints the full claim set.
+
+    Stronger than withholding at presentation time, and available today rather than designed: a
+    claim withheld here never reaches the bridging party's output at all, so nothing downstream
+    can leak what it never received. Presentation-time withholding is a different capability
+    (tick ``7huq``) and neither replaces the other.
+    """
+    from heti.anchored.produce import disclose
+
+    reduced = disclose(acdc=issued_aggregate.acdc, reveal=[3])  # ageOver18 alone
+
+    token = await derive_from_acdc(
+        acdc=reduced, tel=issued_aggregate.tel,
+        bridge=bridge, vct="urn:bakobo:sedi-age", issuer="https://bakobo.test",
+        issued_at=ISSUED, lifetime=datetime.timedelta(minutes=5),
+    )
+
+    verdict = verify_eaa(token=token, anchors=[bridge.anchor], now=SOON)
+    assert verdict.claims["age_over_18"] is True
+    assert "age_over_21" not in verdict.claims, "withheld at the source, so never minted"
+    assert "age_over_65" not in verdict.claims
+    assert "as_of" not in verdict.claims
+    assert verdict.claims["source_said"] == issued_aggregate.said, (
+        "reduction does not change the credential's SAID, so the derivative still names its source"
+    )
+
+
 async def test_the_salts_are_the_issuers_own_nonces(issued_aggregate, bridge):
     """The whole reason to prefer the aggregate, asserted rather than assumed.
 
