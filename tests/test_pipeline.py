@@ -249,3 +249,36 @@ async def test_a_compact_aggregate_has_nothing_to_disclose(issued_aggregate, rai
 
     with raises_code(errors.COMPACT_ATTRIBUTES):
         _section(compact)
+
+
+async def test_an_edge_section_cannot_reach_a_disclosure(issued_aggregate):
+    """@ozshmvc3's guard: the sections this repo reads are the attribute map and the aggregate.
+
+    heti will hand back a credential whose E1E edge it surfaced and did not judge, and this repo
+    mints from it anyway. That is only safe while nothing in the derivative reads the edge, so the
+    property is pinned here rather than left as an intention.
+
+    The edge is hostile in the one way that would matter: it carries a claim name
+    ``disclosures.CLAIM_NAMES`` knows and the fixture does not assert, so a mint that ever fed the
+    section through would emit ``age_over_13`` on an attestation whose issuer signed no such block.
+    This goes red the day somebody teaches the pipeline to read an edge.
+    """
+    from keri.core import serdering
+
+    from arf_interop.disclosures import disclosures_from_aggregate
+    from arf_interop.pipeline import _section, strip_genus
+
+    honest = disclosures_from_aggregate(_section(issued_aggregate.acdc))
+
+    sad = serdering.SerderACDC(raw=strip_genus(issued_aggregate.acdc)).sad
+    aggregate = sad["A"]
+    sad["e"] = {"d": "", "identity": {"d": "", "n": sad["i"], "o": "E1E", "ageOver13": True}}
+    edged = serdering.SerderACDC(sad=sad, makify=True).raw
+
+    assert _section(edged) == aggregate, "the edge did not change which section is read"
+
+    found = disclosures_from_aggregate(_section(edged))
+    assert {(item.name, item.value) for item in found} == {
+        (item.name, item.value) for item in honest
+    }
+    assert "age_over_13" not in {item.name for item in found}
