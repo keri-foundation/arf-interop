@@ -13,7 +13,7 @@ dependencies = [
     # fresh clone needs no credential setup; CI has no SSH key and rewrites this to HTTPS carrying
     # a Dependency Reader App token, which puts the cost of CI's credential model in CI. Same
     # arrangement as bakobo/witness.
-    "heti @ git+ssh://git@github.com/bakobo/heti@bee476fd4c75521e7ab0bd1e7333acb60fc6ff5c",
+    "heti @ git+ssh://git@github.com/bakobo/heti@e4ed997df5ed2e581ecda6c7fd797c2881fb798d",
     # The JOSE layer, and the reason this is its own repo rather than a heti module: heti's
     # consumers should not inherit a JWS stack. joserfc rather than the alternatives because it
     # is the only one that registers x5c/x5u/x5t#S256 as known header parameters AND validates
