@@ -147,7 +147,7 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
             Tradeoff, smaller than the one it replaces: this repo now depends on heti's issuance
             surface rather than on keripy's builders, so a change to Registry.issue reaches the
             fixture directly. That is the right direction -- credential assembly living in a
-            consumer's test fixtures was the defect heti's ~76zz named -- but it is a coupling
+            consumer's test fixtures was the defect heti's 76zz named -- but it is a coupling
             where there was none.
           children:
             A source whose chain nobody judged is still enough to derive from = decision:

@@ -432,7 +432,7 @@ async def issued_aggregate(lockbox):
     (heti @4trv8p9d, @4wyvymuw), so the blocks here are claim content and heti supplies every piece
     of structure -- the block SAIDs, the per-block nonces, the issuee block at element 1, and the
     edge section's own ``d`` and ``u``. A fixture that saidified any of that would be a second copy
-    of credential assembly living in a consumer's tests, which is the defect heti's ``~76zz`` named
+    of credential assembly living in a consumer's tests, which is the defect heti's ``76zz`` named
     and this fixture used to be an instance of.
 
     The claim names are the schema's own -- ``ageOver21``, ``asOf`` -- because

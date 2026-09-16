@@ -70,7 +70,7 @@ Here for the same reason the EU credentials are: a schema this repo did not writ
 proved against the artifact bakobo actually publishes rather than against a local copy shaped to
 suit it. The suite used to carry exactly such a copy — a `sedi-age`-shaped schema, deliberately not
 equal to the published one because nothing in the estate could issue against that (`this.i`
-@o2rwvtrb, now rewritten). Two schemas that drift apart is the defect heti's `~76zz` named, and a
+@o2rwvtrb, now rewritten). Two schemas that drift apart is the defect heti's `76zz` named, and a
 vendored copy is how this one is kept honest: it is bytes from the other repo, not a reconstruction.
 
 Vendored rather than read from a sibling checkout so the suite is hermetic, and pinned to a commit
