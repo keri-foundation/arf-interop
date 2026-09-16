@@ -471,6 +471,27 @@ CERTIFICATE_REVOKED = ErrorCode(
          "notAfter.",
 )
 
+# --- withholding at presentation time (`this.i` @xuwtxyhu) ---
+
+NO_SUCH_DISCLOSURE = ErrorCode(
+    "e.input.format.attestation.disclosure.absent.f",
+    "That credential carries no disclosure for a claim you asked to reveal.",
+    detail="Asked to reveal {claims}, which this credential does not carry; it carries "
+           "{carried}.",
+    args=("claims", "carried"),
+    hint="Revealing nothing for a name nobody recognized would hand you a presentation that "
+         "looks careful and asserts less than you meant. If you did mean to show nothing, "
+         "reveal=() says so.",
+)
+
+POSITIONAL_DISCLOSURE = ErrorCode(
+    "e.input.format.attestation.disclosure.positional.f",
+    "This credential discloses array elements, which have no name to select them by.",
+    hint="A 2-element disclosure hides one entry of an array, so it is positional rather than "
+         "named. Selecting by name over a credential carrying one would silently decide what to "
+         "do with it; present the credential whole instead, or withhold at the source.",
+)
+
 # --- what is deferred, refused by name rather than skipped ---
 
 NOT_BINDABLE = ErrorCode(

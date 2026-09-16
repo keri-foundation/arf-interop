@@ -39,12 +39,22 @@ def sd_hash(presented: str) -> str:
 
 
 def present(*, token: str, holder_key, audience: str, nonce: str,
-            issued_at: datetime.datetime, force: bool = False) -> str:
+            issued_at: datetime.datetime, reveal=None, force: bool = False) -> str:
     """Bind an issued credential to this holder, for this relying party, for this exchange.
 
     ``audience`` and ``nonce`` come from the relying party. A nonce it did not choose, or chose
     predictably, buys nothing: the point is that this presentation cannot be replayed at another
     verifier or at the same one tomorrow.
+
+    ``reveal`` names the claims to show, by name rather than by position -- ``("age_over_18",)``
+    shows one threshold and withholds the rest (`this.i` @xuwtxyhu). A bare string names one claim.
+    ``None`` shows every disclosure the credential carries, and ``()`` shows none of them, which is
+    a legal presentation of the signed claims alone; the two are different acts and stay distinct.
+    A name the credential does not carry is refused rather than ignored, because the alternative
+    hands a holder an empty presentation that looks like a careful one.
+
+    What this cannot do is unsee what the mint emitted. Withholding at the source, before
+    derivation, is the stronger act and belongs to heti's ``disclose``.
 
     ``force`` skips the check that the holder key matches ``cnf``. It exists so a test can build
     the forgery a verifier has to refuse, and there is no other reason to pass it.
@@ -55,6 +65,8 @@ def present(*, token: str, holder_key, audience: str, nonce: str,
     body, _, _ = token.rpartition(SEPARATOR)
     if not body:
         raise errors.MALFORMED_FRAMING()
+    if reveal is not None:
+        body = _reduced(body, (reveal,) if isinstance(reveal, str) else reveal)
     presented = body + SEPARATOR
 
     if not force:
@@ -68,6 +80,45 @@ def present(*, token: str, holder_key, audience: str, nonce: str,
     }
     kb = jose_jwt.encode({"typ": TYP, "alg": "ES256"}, claims, holder_key)
     return presented + kb
+
+
+def _reduced(body: str, reveal) -> str:
+    """The issuer JWT and only the disclosures named in ``reveal``, in the order they arrived.
+
+    Order is preserved rather than rewritten to match ``reveal``, because the digests in ``_sd``
+    are unordered and a presentation that reordered them would differ from the issued token in a
+    way no verifier asked for.
+
+    A known limit: this selects over a flat disclosure list, which is what this repo's mint emits.
+    An SD-JWT may nest -- a disclosure's value carrying the digests of further disclosures -- and
+    withholding a parent there orphans its children. That does not produce a wrong presentation,
+    because a verifier refuses an orphan as unvouched, but it does mean name selection over a
+    foreign nested token can fail at the relying party rather than here (~3yyx).
+    """
+    issuer_jwt, *encoded = body.split(SEPARATOR)
+    wanted, kept, carried = set(reveal), [], set()
+
+    for value in encoded:
+        try:
+            parsed = json.loads(urlsafe_b64decode(value + "=" * (-len(value) % 4)))
+        except Exception as failure:
+            raise errors.MALFORMED_DISCLOSURE(cause=failure) from failure
+        if not isinstance(parsed, list) or len(parsed) not in (2, 3):
+            raise errors.MALFORMED_DISCLOSURE(
+                cause=f"expected a 2- or 3-element array, got {type(parsed).__name__} "
+                      f"of length {len(parsed) if isinstance(parsed, list) else 'n/a'}"
+            )
+        if len(parsed) == 2:
+            raise errors.POSITIONAL_DISCLOSURE()
+        carried.add(parsed[1])
+        if parsed[1] in wanted:
+            kept.append(value)
+
+    absent = sorted(wanted - carried)
+    if absent:
+        raise errors.NO_SUCH_DISCLOSURE(claims=", ".join(absent),
+                                        carried=", ".join(sorted(carried)) or "none")
+    return SEPARATOR.join([issuer_jwt, *kept])
 
 
 def _demand_matches_cnf(token: str, holder_key) -> None:
