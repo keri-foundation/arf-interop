@@ -224,6 +224,36 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         needs binding, since only the caller knows whether this presentation was solicited.
         Tradeoff: audience and nonce are the caller's to supply and to have chosen unpredictably,
         and a caller that passes neither gets replay protection no better than the expiry.
+      children:
+        A presentation withholds by claim name, and an unknown name refuses = decision:
+          id: xuwtxyhu
+          why: >
+            present() bound every disclosure the credential carried, so a holder shown a token
+            asserting six age thresholds had to hand a verifier all six to prove one -- selective
+            disclosure minted and then not offered. The mint has always emitted a token a holder
+            CAN reduce; nothing let them.
+            Reveal by claim NAME, not by position. A relying party's DCQL query asks for
+            age_over_18, so a name is the vocabulary the holder is already thinking in, and it
+            survives a change in emission order; a position is an artifact of how this repo
+            happened to lay the disclosures out, and a caller who hardcoded one would break the
+            day the mint reordered them without breaking anything a verifier could see. Rejected
+            positions for that reason and not for ergonomics.
+            An unknown name REFUSES rather than being ignored. The failure it prevents is the one
+            that matters: a holder asking for a claim the token does not carry gets an empty
+            presentation, hands it over, and learns nothing went wrong until the verifier refuses
+            it -- or worse, does not refuse it, having asked for something optional. Silence there
+            would turn a typo into a privacy-preserving-looking success. This is @ozgv3i's rule
+            applied one layer up: refuse what cannot be done rather than doing less of it quietly.
+            None means every disclosure, which keeps every existing caller correct, and the empty
+            tuple means none of them -- a legal SD-JWT presentation of the signed claims alone.
+            Distinguishing them is deliberate: "I did not ask" and "I asked for nothing" are
+            different acts, and collapsing them would make the second unreachable.
+            Tradeoff: the digests in _sd do not shrink, so a verifier still sees how many claims
+            exist and learns the shape of what was withheld. That is inherent to SD-JWT rather
+            than chosen here, and @2eqxwr already leans on it from the other side by minting
+            decoys to a floor -- a count that hides the true one is the same mechanism read
+            forwards. What this does NOT do is unsee what the mint emitted; withholding at the
+            SOURCE, before derivation, is the stronger act and belongs to heti's disclose.
     A certificate's revocation is checked from the CRL the certificate itself names = decision:
       id: oaqiekz
       why: >
