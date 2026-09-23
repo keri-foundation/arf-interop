@@ -653,3 +653,68 @@ CLAIM_TOO_DEEP = ErrorCode(
     hint="The same bound the verifier applies. A value this deep is not a credential anybody "
          "meant to issue, and recursing into it exhausts the stack rather than refusing.",
 )
+
+# --- deriving from a SEDI Core (@ozm3bqrv) ---
+
+NOT_SEDI_CORE = ErrorCode(
+    "e.input.format.acdc.schema.core.f",
+    "That credential is not a SEDI Core, so I have no claim table for it.",
+    detail="The credential {said} is issued under schema {schema}, and SEDI Core is one of "
+           "{accepted}.",
+    args=("said", "schema", "accepted"),
+    hint="The claim names are written against the two published SEDI Core schemas. Another "
+         "schema's fields would reach the wire under names nobody chose.",
+)
+
+CORE_BLOCK_SHAPE = ErrorCode(
+    "e.input.format.acdc.block.value.f",
+    "A SEDI Core attribute block carries no value.",
+    detail="The block {claim} is neither a compacted SAID nor a {{d, u, value}} object.",
+    args=("claim",),
+)
+
+LEAF_UNANCHORED = ErrorCode(
+    "e.proof.certificate.unanchored.f",
+    "The signing certificate has not been anchored in the reissuer's key history.",
+    detail="No event in {aid}'s KEL seals the digest of the signing certificate.",
+    args=("aid",),
+    hint="The posture decided for November is leaf-governed and root-attested (plan D2): every "
+         "certificate is sealed in the reissuer's KEL before it signs. demo-ca prints the anchor "
+         "command for it.",
+)
+
+ISSUER_UNNAMED = ErrorCode(
+    "e.input.format.certificate.san.f",
+    "The signing certificate does not name exactly one issuer URI.",
+    detail="The certificate carries {count} subjectAltName URIs, and iss is read from exactly one.",
+    args=("count",),
+    hint="SD-JWT VC -19 §2.5 makes the issuer the subject of this certificate, so iss comes from "
+         "its SAN rather than from the caller, and cannot disagree with it.",
+)
+
+OUTLIVES_CERTIFICATE = ErrorCode(
+    "e.input.range.lifetime.certificate.f",
+    "That derivative would be valid outside its signing certificate's window.",
+    detail="It would run from {start} to {end}, and the certificate runs from {cert_start} to "
+           "{cert_end}.",
+    args=("start", "end", "cert_start", "cert_end"),
+    hint="Every verifier fails a token once its certificate has lapsed, so the token's own exp "
+         "would be a promise nobody could keep.",
+)
+
+HOLDER_KEY_INVALID = ErrorCode(
+    "e.input.format.holder-key.f",
+    "The holder key has to be a P-256 public key.",
+    detail="The holder key given is {found}.",
+    args=("found",),
+    hint="Holder binding is how a derivative stops being a bearer token, and where the key comes "
+         "from is still being decided (plan D5), so there is no default. A private key is refused "
+         "because it should never have left the holder.",
+)
+
+POLICY_MISSING = ErrorCode(
+    "e.input.missing.policy.f",
+    "A derivative has to name the policy it was verified under.",
+    hint="'Verified per policy Y' is the whole of what a proxy reissuer attests. Without Y the "
+         "evidence claim says nothing.",
+)
