@@ -438,3 +438,50 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         recording: three sweep failures were the PROPERTY claiming too much rather than the code
         being wrong. Deciding which is the discipline; a run that never makes you fix a property is
         probably not generating anything interesting.
+    heti is pinned where it walks edges, because SEDI Core cannot be verified without it = decision:
+      id: 5qe45mgn
+      why: >
+        SEDI Core carries a required utahAgent edge whose operator is I2I: it asserts that Core's
+        issuer is the issuee of a Utah agent credential, which is a claim about authority. heti at
+        e4ed997 refused every non-E1E edge outright, so no Core could be verified and nothing could
+        be derived from one. heti 2f7e9bf (plan M2b, heti tick 673b) walks the chain when the far
+        nodes are presented beside the credential, and still refuses EDGE_BEARING when they are not.
+        Moved the pin rather than teaching this repo to read edges, because @ozshmvc3 already rules
+        that the mint never interprets an edge and leaves that judgement to heti. Measured before
+        moving: the full suite passes unchanged at 2f7e9bf. Tradeoff: every heti change between the
+        two commits now reaches this repo at once, about forty of them.
+    A SEDI Core derivative is minted only from a walked chain, under a KEL-anchored leaf = decision:
+      id: ozm3bqrv
+      why: >
+        The summit's outbound act (sedi-summit-nov26 plan M8) derives a short-lived SD-JWT VC from
+        Guy's Core. Five choices shape it, each with a failure it prevents.
+        THE CHAIN IS WALKED FIRST. derive_sedi_core passes Core's far nodes to verify_acdc and lets
+        its refusal propagate, so a Core whose Utah agent credential is missing or revoked yields no
+        derivative. Rejected accepting a Core whose edge went unwalked, which @ozshmvc3 allowed for
+        sedi-age's E1E edge: I2I asserts who may issue, and a derivative from an unauthorized issuer
+        is the laundering the pipeline exists to refuse.
+        ISS COMES FROM THE CERTIFICATE. The token's iss is read from the leaf's single SAN URI
+        instead of being passed in, so the two cannot disagree; x5c carries that leaf alone, as HAIP
+        §6.1.1 requires the anchor to be left out. The leaf must certify the signing facet's current
+        key AND have its digest anchored in the facet's KEL, which is the leaf-governed,
+        root-attested posture decided for November (plan D2); a leaf missing either is refused
+        rather than reported, because the derivative would then assert a governance it lacks. A
+        token that would outlive its leaf is refused too, since every verifier would fail it on the
+        day the leaf expires.
+        EVIDENCE NAMES THE SOURCE AND THE POLICY. An evidence claim carries the Core's SAID, its
+        schema SAID and the caller's policy identifier: "verified per policy Y" is the whole of what
+        a proxy reissuer attests (R5). It is always disclosed. Tradeoff, stated rather than solved:
+        the SAID is a join key across every derivative of one Core copy, which plan D5 answers by
+        deriving each from a distinct bulk copy, and which this code cannot enforce.
+        HOLDER BINDING IS A PARAMETER. cnf carries a P-256 public key the caller supplies, and there
+        is no default: where that key comes from is plan D5, still open with Daniel, and a bearer
+        derivative of an identity credential is not a choice to make by omission. No sub, and the
+        Core's issuee (the SMAID) never reaches a claim, because it is the one identifier that is
+        correlating by design.
+        CLAIMS ARE A CLOSED MAP, AND SALTS ARE FRESH. Core's nested {d, u, value} blocks become
+        disclosures named from a fixed table, as CLAIM_NAMES does for sedi-age, and a block the
+        holder compacted to its SAID is withheld rather than refused. Salts are minted per
+        derivation, not taken from each block's u, for @a575agir's attribute-map reason: reused
+        salts would give two derivatives of one Core identical _sd digests. Only the two published
+        SEDI Core schemas are accepted, Sam's 0.1.0 and bakobo/schema's compact-capable 0.2.0,
+        because the claim table is written against their field names.
