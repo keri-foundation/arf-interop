@@ -81,3 +81,7 @@ as a SAID mismatch rather than passing quietly.
 ## `sedi-core-0.2.0.schema.json` and `sedi-core-0.1.0.schema.json`
 
 SEDI Core, copied verbatim from `bakobo/schema` at `1ad7659` (2026-09-23): `sedi-core/sedi-core.schema.json`, the compact-capable 0.2.0 with SAID `ELNhZbCUiafPrMFnL2vRGEjylRu8zug-3M-goUft8bfh`, and `sedi-core-0.1.0/sedi-core-0.1.0.schema.json`, Sam Smith's exact bytes with SAID `ED7zRxzpuvv89c6jDwgyBNOoW06Ut0wm_8jJQRqKYv_5`. `tests/test_sedi_core.py` issues Guy's Core under 0.2.0. It reads 0.1.0 only to check that the claim table covers its fields too, since heti cannot issue under 0.1.0 (`this.i` @ozm3bqrv).
+
+## `bindkey-private.schema.json` and `bindkey-private.rules.json`
+
+bakobo/schema's `bindkey-private` 1.0.0, copied verbatim from branch `private-bindkey` at `a8abd55` (2026-09-23), SAID `EB54v9pVk2tdD04lPpgD2NkHZ9Sb1zM-vQ2NLA8EgLJ-`, together with its rules document. `tests/test_sedi_core.py` has Guy issue one to himself, and `derive_sedi_core` verifies it and binds `cnf` to its key (`this.i` @owfbhhwv). The pin must move to `main` once that branch merges.

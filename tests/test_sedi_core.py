@@ -34,6 +34,8 @@ from arf_interop.verify import verify_eaa
 VECTORS = pathlib.Path(__file__).parent / "vectors"
 CORE_0_1 = (VECTORS / "sedi-core-0.1.0.schema.json").read_bytes()
 CORE_0_2 = (VECTORS / "sedi-core-0.2.0.schema.json").read_bytes()
+BINDKEY_RAW = (VECTORS / "bindkey-private.schema.json").read_bytes()
+BINDKEY_RULES = json.loads((VECTORS / "bindkey-private.rules.json").read_text())
 ISS = "https://trust.bakobo.com/demo/reissuer"
 POLICY = "https://trust.bakobo.com/demo/policy/sedi-core-derivation"
 HOUR = datetime.timedelta(hours=1)
@@ -122,6 +124,36 @@ class Graph:
     def far(self):
         return [(self.agent.acdc, self.agent.chain)]
 
+    def agent_as_binding(self):
+        """An edge-free credential under another schema, handed in where a binding belongs."""
+        return Binding(acdc=self.agent.acdc, chain=self.agent.chain, jwk=None, registry=None)
+
+    async def issue_binding(self, issuer=None, *, issuee=None, jwk=None, valid_from=None,
+                            valid_until=None):
+        """A bindkey-private: the holder declares, to itself, a P-256 key for derivation."""
+        issuer = issuer or self.guy
+        if jwk is None:
+            public = ECKey.import_key(ec.generate_private_key(ec.SECP256R1()).public_key())
+            jwk = {k: public.as_dict(private=False)[k] for k in ("kty", "crv", "x", "y")}
+        now = _now()
+        attributes = {
+            "dt": now.isoformat(), "purpose": "holderBindingForDerivation",
+            "pubkey": jwk, "keyFormat": "jwk",
+            "validUntil": (valid_until or now + datetime.timedelta(days=1)).isoformat(),
+        }
+        if valid_from is not None:
+            attributes["validFrom"] = valid_from.isoformat()
+        registry = await issuer.create_registry()
+        issuance = await registry.issue(schema=self.lockbox.learn_schema(raw=BINDKEY_RAW),
+                                        attributes=attributes,
+                                        issuee=(issuee or issuer).aid, rules=BINDKEY_RULES)
+        return Binding(acdc=issuance.acdc, chain=issuance.chain, jwk=jwk, registry=registry)
+
+
+class Binding:
+    def __init__(self, *, acdc, chain, jwk, registry):
+        self.acdc, self.chain, self.jwk, self.registry = acdc, chain, jwk, registry
+
 
 @pytest.fixture
 async def graph(lockbox):
@@ -172,14 +204,15 @@ async def demo_bridge(lockbox):
 
 
 @pytest.fixture
-def holder():
-    return ECKey.import_key(ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
-        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo))
+async def holder(graph):
+    """Guy's private bindkey: the P-256 key the derivative's cnf is bound to (this.i @owfbhhwv)."""
+    return await graph.issue_binding()
 
 
 async def _derive(graph, bridge, holder, **overrides):
     arguments = dict(acdc=graph.core.acdc, tel=graph.core.chain, far=graph.far, bridge=bridge,
-                     policy=POLICY, holder_key=holder, issued_at=_now(), lifetime=HOUR)
+                     policy=POLICY, bindkey=holder.acdc, bindkey_tel=holder.chain,
+                     issued_at=_now(), lifetime=HOUR)
     arguments.update(overrides)
     return await sedi.derive_sedi_core(**arguments)
 
@@ -230,9 +263,10 @@ async def test_evidence_names_the_core_its_schema_the_walked_agent_and_the_polic
     assert "source_said" not in payload
 
 
-async def test_cnf_is_the_supplied_holder_key_and_there_is_no_sub(graph, demo_bridge, holder):
+async def test_cnf_is_the_key_the_binding_declares_and_there_is_no_sub(graph, demo_bridge,
+                                                                        holder):
     _, payload = _parts(await _derive(graph, demo_bridge, holder))
-    assert payload["cnf"] == {"jwk": holder.as_dict(private=False)}
+    assert payload["cnf"] == {"jwk": holder.jwk}
     assert "sub" not in payload
 
 
@@ -264,11 +298,11 @@ def test_only_the_compact_capable_core_is_accepted():
     assert json.loads(CORE_0_1)["$id"] not in sedi.CORE_SCHEMAS
 
 
-async def test_a_compacted_block_is_withheld(lockbox, demo_bridge, holder):
+async def test_a_compacted_block_is_withheld(lockbox, demo_bridge):
     blocks = {k: _block(v) for k, v in GUY.items()}
     blocks["birthDate"] = blocks["birthDate"]["d"]
     graph = await Graph.issue(lockbox, attributes=blocks)
-    token = await _derive(graph, demo_bridge, holder)
+    token = await _derive(graph, demo_bridge, await graph.issue_binding())
     verdict = verify_eaa(token=token, anchors=[demo_bridge.root], now=_now())
     assert "birthdate" not in verdict.claims
     assert verdict.claims["family_name"] == "Example"
@@ -308,7 +342,8 @@ async def test_a_credential_that_is_not_core_is_refused(lockbox, demo_bridge, ho
                                  attributes={"agency": "x"}, issuee=issuer.aid)
     with raises_code(errors.NOT_SEDI_CORE):
         await sedi.derive_sedi_core(acdc=other.acdc, tel=other.chain, far=None,
-                                    bridge=demo_bridge, policy=POLICY, holder_key=holder,
+                                    bridge=demo_bridge, policy=POLICY, bindkey=holder.acdc,
+                                    bindkey_tel=holder.chain,
                                     issued_at=_now(), lifetime=HOUR)
 
 
@@ -347,9 +382,11 @@ async def test_a_leaf_without_one_san_uri_is_refused(graph, demo_bridge, holder,
         await _derive(graph, demo_bridge, holder)
 
 
-async def test_a_token_may_not_outlive_its_leaf(graph, lockbox, holder, raises_code):
+async def test_a_token_may_not_outlive_its_leaf(graph, lockbox, raises_code):
     bridge = await _demo_bridge(lockbox, leaf_days=1)
     ends = bridge.cert.not_valid_after_utc
+    holder = await graph.issue_binding(valid_from=bridge.cert.not_valid_before_utc - 2 * HOUR,
+                                       valid_until=ends + HOUR)
     await _derive(graph, bridge, holder, issued_at=ends - HOUR, lifetime=HOUR)
     with raises_code(errors.OUTLIVES_CERTIFICATE):
         await _derive(graph, bridge, holder, issued_at=ends - HOUR, lifetime=2 * HOUR)
@@ -360,12 +397,111 @@ async def test_a_token_may_not_outlive_its_leaf(graph, lockbox, holder, raises_c
 
 # --- what the caller hands in ---
 
-async def test_holder_key_is_required_public_and_p256(graph, demo_bridge, raises_code):
-    private = ECKey.generate_key("P-256", private=True)
-    p384 = ECKey.generate_key("P-384", private=False)
-    for bad in (None, private, p384, "not a key"):
-        with raises_code(errors.HOLDER_KEY_INVALID):
-            await _derive(graph, demo_bridge, bad)
+# --- the holder binding (this.i @owfbhhwv) ---
+
+async def test_a_binding_from_another_aid_is_refused(graph, lockbox, demo_bridge, raises_code):
+    """Gal's binding, or another copy's, cannot be attached to this copy of Guy's Core."""
+    gal = await lockbox.mint(witnesses=(), toad=0)
+    with raises_code(errors.BINDING_AID_MISMATCH):
+        await _derive(graph, demo_bridge, await graph.issue_binding(gal))
+
+
+async def test_a_binding_not_issued_to_itself_is_refused(graph, lockbox, demo_bridge,
+                                                         raises_code):
+    gal = await lockbox.mint(witnesses=(), toad=0)
+    with raises_code(errors.BINDING_AID_MISMATCH):
+        await _derive(graph, demo_bridge, await graph.issue_binding(issuee=gal))
+
+
+async def test_a_revoked_binding_is_refused_by_name(graph, demo_bridge, holder, raises_code):
+    revocation = await holder.registry.revoke(said=_said(holder))
+    with raises_code(errors.BINDING_REVOKED):
+        await _derive(graph, demo_bridge, holder, bindkey_tel=revocation.chain)
+
+
+async def test_any_other_refusal_of_the_binding_is_heti_s_own(graph, demo_bridge, holder):
+    """Only revocation is renamed; every other refusal propagates as heti raised it."""
+    from bakobo.errors import BakoboError
+
+    with pytest.raises(BakoboError) as caught:
+        await _derive(graph, demo_bridge, holder, bindkey_tel=graph.core.chain)
+    assert caught.value.code not in {errors.BINDING_REVOKED.code, errors.NOT_A_BINDING.code}
+
+
+async def test_a_derivative_may_not_outlive_its_binding(graph, demo_bridge, raises_code):
+    now = _now()
+    ending = await graph.issue_binding(valid_until=now + 2 * HOUR)
+    await _derive(graph, demo_bridge, ending, issued_at=now, lifetime=HOUR)
+    with raises_code(errors.BINDING_OUT_OF_WINDOW):
+        await _derive(graph, demo_bridge, ending, issued_at=now + HOUR,
+                      lifetime=HOUR + datetime.timedelta(seconds=1))
+
+
+async def test_an_expired_binding_is_refused(graph, demo_bridge, raises_code):
+    now = _now()
+    expired = await graph.issue_binding(valid_until=now - datetime.timedelta(seconds=1))
+    with raises_code(errors.BINDING_OUT_OF_WINDOW):
+        await _derive(graph, demo_bridge, expired, issued_at=now)
+
+
+async def test_a_binding_that_has_not_started_is_refused(graph, demo_bridge, raises_code):
+    now = _now()
+    later = await graph.issue_binding(valid_from=now + HOUR, valid_until=now + 3 * HOUR)
+    with raises_code(errors.BINDING_OUT_OF_WINDOW):
+        await _derive(graph, demo_bridge, later, issued_at=now)
+    await _derive(graph, demo_bridge, later, issued_at=now + HOUR)
+
+
+async def test_a_credential_that_is_not_a_bindkey_is_refused(graph, demo_bridge, raises_code):
+    with raises_code(errors.NOT_A_BINDING):
+        await _derive(graph, demo_bridge, graph.agent_as_binding())
+
+
+def test_only_an_issued_binding_is_live(raises_code):
+    import types
+
+    sedi.demand_live_binding(types.SimpleNamespace(state="issued", said="E" * 44))
+    for state in ("anchored", "revoked", "unknown"):
+        with raises_code(errors.BINDING_REVOKED):
+            sedi.demand_live_binding(types.SimpleNamespace(state=state, said="E" * 44))
+
+
+def _jwk(curve=ec.SECP256R1()):
+    public = ECKey.import_key(ec.generate_private_key(curve).public_key())
+    return {k: public.as_dict(private=False)[k] for k in ("kty", "crv", "x", "y")}
+
+
+def test_a_jwk_binding_yields_its_public_key():
+    jwk = _jwk()
+    assert sedi.bound_key({"keyFormat": "jwk", "pubkey": jwk}).as_dict(private=False) == jwk
+
+
+def test_a_cesr_binding_yields_the_same_key_as_a_jwk():
+    from keri.core import signing
+    from keri.core.coring import MtrDex
+
+    for transferable in (True, False):
+        signer = signing.Signer(code=MtrDex.ECDSA_256r1_Seed, transferable=transferable)
+        key = sedi.bound_key({"keyFormat": "cesr", "pubkey": signer.verfer.qb64})
+        public = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), signer.verfer.raw)
+        assert key.as_dict(private=False) == ECKey.import_key(public).as_dict(private=False)
+
+
+@pytest.mark.parametrize("attributes", [
+    {"keyFormat": "jwk", "pubkey": {**_jwk(), "crv": "P-384"}},
+    {"keyFormat": "jwk", "pubkey": _jwk(ec.SECP384R1())},
+    {"keyFormat": "jwk", "pubkey": {**_jwk(), "d": "A" * 43}},
+    {"keyFormat": "jwk", "pubkey": "not a key"},
+    {"keyFormat": "cesr", "pubkey": "DA7Fm_kxxP4ZXb7iuVQoJJdTZkcn0vafa8KdcMjpS0Wy"},
+    {"keyFormat": "cesr", "pubkey": "not cesr"},
+    {"keyFormat": "cesr", "pubkey": {"kty": "EC"}},
+    {"keyFormat": "pem", "pubkey": "x"},
+    {},
+], ids=["crv-p384-label", "p384-key", "private-member", "jwk-string", "ed25519", "bad-cesr",
+        "cesr-object", "pem", "empty"])
+def test_anything_but_a_public_p256_key_is_refused(attributes, raises_code):
+    with raises_code(errors.HOLDER_KEY_INVALID):
+        sedi.bound_key(attributes)
 
 
 async def test_policy_is_required(graph, demo_bridge, holder, raises_code):
@@ -429,9 +565,10 @@ async def test_the_eu_library_accepts_the_derivative_under_the_demo_root(
 
 
 @needs_harness
-async def test_the_eu_library_refuses_the_derivative_after_it_expires(
-        graph, demo_bridge, holder):
-    token = await _derive(graph, demo_bridge, holder, issued_at=_now() - 2 * HOUR, lifetime=HOUR)
+async def test_the_eu_library_refuses_the_derivative_after_it_expires(graph, demo_bridge):
+    back_dated = await graph.issue_binding(valid_from=_now() - 3 * HOUR)
+    token = await _derive(graph, demo_bridge, back_dated, issued_at=_now() - 2 * HOUR,
+                          lifetime=HOUR)
     code, verdict = _ask(token, demo_bridge.root)
     assert code == 1
     assert "Expired" in verdict["error"]

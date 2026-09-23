@@ -704,12 +704,12 @@ OUTLIVES_CERTIFICATE = ErrorCode(
 
 HOLDER_KEY_INVALID = ErrorCode(
     "e.input.format.holder-key.f",
-    "The holder key has to be a P-256 public key.",
-    detail="The holder key given is {found}.",
+    "The holder binding does not declare a public P-256 key.",
+    detail="The binding's key is {found}.",
     args=("found",),
-    hint="Holder binding is how a derivative stops being a bearer token, and where the key comes "
-         "from is still being decided (plan D5), so there is no default. A private key is refused "
-         "because it should never have left the holder.",
+    hint="Holder binding is how a derivative stops being a bearer token, and the EU profile it "
+         "targets requires P-256. A private key is refused because it should never have left the "
+         "holder.",
 )
 
 POLICY_MISSING = ErrorCode(
@@ -726,4 +726,43 @@ LEAF_KEY_UNSUPPORTED = ErrorCode(
     args=("found",),
     hint="The leaf must certify the reissuer AID's P-256 key (plan D6); demo-ca issues exactly "
          "that. EdDSA is outside the EU crypto profile the derivative targets.",
+)
+
+# --- the holder binding (@owfbhhwv) ---
+
+NOT_A_BINDING = ErrorCode(
+    "e.input.format.acdc.schema.bindkey.f",
+    "The holder binding is not a private bindkey credential.",
+    detail="The credential {said} is issued under schema {schema}, and a holder binding is "
+           "issued under {expected}.",
+    args=("said", "schema", "expected"),
+    hint="bakobo/schema bindkey-private is the credential a holder uses to declare the key a "
+         "derivative binds to. A public bindkey is refused too, because it is correlatable.",
+)
+
+BINDING_AID_MISMATCH = ErrorCode(
+    "e.proof.binding.aid.f",
+    "The holder binding was not issued by the holder of this credential, to itself.",
+    detail="The binding was issued by {issuer} to {issuee}, and this Core's issuee is {holder}.",
+    args=("issuer", "issuee", "holder"),
+    hint="A derivative from bulk copy k binds to the key copy k's own AID declares. A binding from "
+         "any other AID, another copy's included, would attach someone else's key.",
+)
+
+BINDING_REVOKED = ErrorCode(
+    "e.proof.binding.revoked.f",
+    "The holder binding is not live: it has been revoked or was never issued into a registry.",
+    detail="The binding {said} is in state {state}.",
+    args=("said", "state"),
+    hint="A binding is revoked when its key is lost or retired. The holder issues a new one.",
+)
+
+BINDING_OUT_OF_WINDOW = ErrorCode(
+    "e.proof.binding.window.f",
+    "The derivative would be valid outside the holder binding's validity window.",
+    detail="The derivative would run from {start} to {end}, and the binding holds from {valid_from} "
+           "to {valid_until}.",
+    args=("start", "end", "valid_from", "valid_until"),
+    hint="A derivative must not outlive the key binding it carries, or its cnf would name a key "
+         "the holder no longer vouches for.",
 )

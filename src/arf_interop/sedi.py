@@ -48,8 +48,13 @@ VCT = "https://trust.bakobo.com/demo/vct/sedi-core-derived"
 EVIDENCE_TYPE = "keri-acdc-verification"
 
 
+BINDKEY_SCHEMA = "EB54v9pVk2tdD04lPpgD2NkHZ9Sb1zM-vQ2NLA8EgLJ-"
+"""bakobo/schema bindkey-private 1.0.0: the holder's private P-256 key for derivation."""
+
+
 async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, policy: str,
-                           holder_key, issued_at: datetime.datetime,
+                           bindkey: bytes, bindkey_tel: bytes | None,
+                           issued_at: datetime.datetime,
                            lifetime: datetime.timedelta, vct: str = VCT,
                            recency: float = RECENCY) -> str:
     """Verify a SEDI Core with its far nodes, then mint a derivative under the bridge's leaf.
@@ -60,8 +65,11 @@ async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, polic
 
     ``bridge`` carries ``lockbox``, ``facet`` and ``cert``: the leaf must certify the facet's
     current key and be anchored in its KEL. The token's ``iss`` is read from that leaf.
+
+    ``bindkey`` and ``bindkey_tel`` are the holder's private bindkey and its registry evidence.
+    heti verifies it, it must be live, issued by the Core's own issuee to itself, and valid for
+    the whole derivative lifetime, and its P-256 key becomes ``cnf`` (@owfbhhwv).
     """
-    _demand_holder_key(holder_key)
     # A non-empty string, not merely truthy: True, 1 or a mapping would be signed into the
     # evidence claim as though it named a policy.
     if not (isinstance(policy, str) and policy):
@@ -81,6 +89,11 @@ async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, polic
                                    accepted=", ".join(CORE_SCHEMAS))
 
     section = serdering.SerderACDC(raw=strip_genus(acdc)).sad.get("a")
+    holder_key = await _verified_binding(bridge.lockbox, bindkey=bindkey, tel=bindkey_tel,
+                                         holder=section.get("i") if isinstance(section, dict)
+                                         else None,
+                                         start=issued_at, end=issued_at + lifetime,
+                                         recency=recency)
     evidence = {
         "type": EVIDENCE_TYPE,
         "acdc": verdict.said,
@@ -153,12 +166,78 @@ def _demand_inside(cert: x509.Certificate, start: datetime.datetime,
                                           cert_end=cert_end.isoformat())
 
 
-def _demand_holder_key(key) -> None:
+async def _verified_binding(lockbox, *, bindkey: bytes, tel, holder, start, end, recency):
+    """The key a verified, live, self-issued binding from ``holder`` declares for this window."""
+    from bakobo.errors import BakoboError
+    from heti.anchored.produce import errors as heti_errors
+
+    serder = serdering.SerderACDC(raw=strip_genus(bindkey))
+    try:
+        verdict = await lockbox.verify_acdc(acdc=bindkey, tel=tel, recency=recency)
+    except BakoboError as refusal:
+        # Two credentials are verified in one derivation; say which one was revoked.
+        if refusal.code == heti_errors.ACDC_REVOKED.code:
+            raise errors.BINDING_REVOKED(said=serder.said, state="revoked") from None
+        raise
+    if verdict.schema != BINDKEY_SCHEMA:
+        raise errors.NOT_A_BINDING(said=verdict.said, schema=verdict.schema,
+                                   expected=BINDKEY_SCHEMA)
+    demand_live_binding(verdict)
+
+    sad = serder.sad
+    attributes = sad["a"]
+    if not (sad["i"] == attributes.get("i") == holder):
+        raise errors.BINDING_AID_MISMATCH(issuer=sad["i"], issuee=attributes.get("i"),
+                                          holder=holder)
+    valid_from = _instant(attributes.get("validFrom") or attributes["dt"])
+    valid_until = _instant(attributes["validUntil"])
+    if start < valid_from or end > valid_until:
+        raise errors.BINDING_OUT_OF_WINDOW(start=start.isoformat(), end=end.isoformat(),
+                                           valid_from=valid_from.isoformat(),
+                                           valid_until=valid_until.isoformat())
+    return bound_key(attributes)
+
+
+def demand_live_binding(verdict) -> None:
+    """Only a binding whose registry says issued is live; anchored-only or revoked is not."""
+    if verdict.state != "issued":
+        raise errors.BINDING_REVOKED(said=verdict.said, state=verdict.state)
+
+
+def _instant(text: str) -> datetime.datetime:
+    return datetime.datetime.fromisoformat(text)
+
+
+def bound_key(attributes: dict):
+    """The public P-256 key a binding declares, as a joserfc key, whatever its keyFormat."""
     from joserfc.jwk import ECKey
 
-    if not isinstance(key, ECKey):
-        raise errors.HOLDER_KEY_INVALID(found=type(key).__name__)
+    key_format, pubkey = attributes.get("keyFormat"), attributes.get("pubkey")
+    try:
+        if key_format == "jwk" and isinstance(pubkey, dict) and "d" not in pubkey:
+            key = ECKey.import_key(pubkey)
+        elif key_format == "cesr" and isinstance(pubkey, str):
+            key = _cesr_key(pubkey)
+        else:
+            raise errors.HOLDER_KEY_INVALID(found=f"a {key_format!r} key")
+    except (ValueError, TypeError) as cause:
+        raise errors.HOLDER_KEY_INVALID(found=f"unreadable ({cause})") from None
     if key.is_private or key.as_dict(private=False).get("crv") != "P-256":
-        raise errors.HOLDER_KEY_INVALID(
-            found=("a private key" if key.is_private
-                   else f"a {key.as_dict(private=False).get('crv')} key"))
+        raise errors.HOLDER_KEY_INVALID(found=f"a {key.as_dict(private=False).get('crv')} key")
+    return key
+
+
+def _cesr_key(qb64: str):
+    """A CESR ECDSA secp256r1 verification key (1AAJ or 1AAI) as a joserfc key."""
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from joserfc.jwk import ECKey
+    from keri.core.coring import MtrDex, Verfer
+
+    try:
+        verfer = Verfer(qb64=qb64)
+    except Exception as cause:  # keripy raises its own hierarchy for malformed CESR
+        raise ValueError(f"not CESR: {cause}") from None
+    if verfer.code not in (MtrDex.ECDSA_256r1, MtrDex.ECDSA_256r1N):
+        raise errors.HOLDER_KEY_INVALID(found=f"a CESR key with code {verfer.code}")
+    return ECKey.import_key(ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(),
+                                                                         verfer.raw))
