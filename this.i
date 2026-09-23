@@ -482,6 +482,8 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         disclosures named from a fixed table, as CLAIM_NAMES does for sedi-age, and a block the
         holder compacted to its SAID is withheld rather than refused. Salts are minted per
         derivation, not taken from each block's u, for @a575agir's attribute-map reason: reused
-        salts would give two derivatives of one Core identical _sd digests. Only the two published
-        SEDI Core schemas are accepted, Sam's 0.1.0 and bakobo/schema's compact-capable 0.2.0,
-        because the claim table is written against their field names.
+        salts would give two derivatives of one Core identical _sd digests. Only bakobo/schema's
+        compact-capable SEDI Core 0.2.0 is accepted, because the claim table is written against
+        its field names. Sam's 0.1.0 has the same fields but was left out after measurement: heti
+        2f7e9bf refuses to issue under it, because it also validates the credential's compacted
+        form and 0.1.0 admits only expanded blocks, so no 0.1.0 Core exists to test against.
