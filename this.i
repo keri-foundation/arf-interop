@@ -487,3 +487,24 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         its field names. Sam's 0.1.0 has the same fields but was left out after measurement: heti
         2f7e9bf refuses to issue under it, because it also validates the credential's compacted
         form and 0.1.0 admits only expanded blocks, so no 0.1.0 Core exists to test against.
+    Holder binding comes from a private bindkey the Core's issuee issued, verified before deriving = decision:
+      id: owfbhhwv
+      why: >
+        Supersedes the HOLDER BINDING IS A PARAMETER clause of @ozm3bqrv, which took a bare P-256 key
+        because D5 was still open. Daniel decided D5 on 2026-09-23: a derivative made from bulk copy k
+        binds cnf to a P-256 key that copy k's holder AID declares in a bakobo/schema bindkey-private
+        credential, shown only to the reissuer. So derive_sedi_core takes that credential and its
+        registry evidence, and no longer takes a key. A bare key proved nothing about who held it. The
+        credential proves that the Core's own issuee declared it.
+        heti verifies the binding like any other ACDC, and five further checks refuse by name. The
+        credential must be issued under bindkey-private. Its state must be issued, meaning live in the
+        holder's registry. It must be self-issued, and its issuer must be the Core's a.i, so that a
+        binding from another copy's AID, or anyone else's, cannot be attached to this copy. The whole
+        derivative lifetime must fall inside validFrom..validUntil, so the token cannot outlive the
+        binding. Its key must be P-256 and public. The schema already enforces the last point, and it
+        is checked again here because the reissuer is the party relying on it.
+        heti's ACDC_REVOKED is re-raised under a binding-specific code. Two credentials are verified in
+        one call, and a caller told only "revoked" could not tell whether the Core or the binding was
+        withdrawn, which are different problems with different remedies.
+        Tradeoff: the SMAID-versus-copy question stays where D5 put it. The binding's AID is whatever
+        the Core names in a.i, and this code does not decide which kind of AID that is.
