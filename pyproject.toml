@@ -47,7 +47,7 @@ dev = [
     # The demo CA (bakobo/demo-ca), so the SEDI Core rows sign under a leaf issued by the same
     # profile code the summit uses rather than a look-alike built here. Dev-only: the mint takes
     # whatever certificate it is handed and never issues one. Private, so pinned by SSH like heti.
-    "demo-ca @ git+ssh://git@github.com/bakobo/demo-ca@fc75bf3c9f2b5f3449f61eb485ce9aac37ea1b08",
+    "demo-ca @ git+ssh://git@github.com/bakobo/demo-ca@091eb5da7c6b51c1c4e7fb4eefd59d6280948bdc",
 ]
 
 [build-system]

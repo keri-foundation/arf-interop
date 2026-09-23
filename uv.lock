@@ -58,7 +58,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "demo-ca", git = "ssh://git@github.com/bakobo/demo-ca?rev=fc75bf3c9f2b5f3449f61eb485ce9aac37ea1b08" },
+    { name = "demo-ca", git = "ssh://git@github.com/bakobo/demo-ca?rev=091eb5da7c6b51c1c4e7fb4eefd59d6280948bdc" },
     { name = "hypothesis", specifier = ">=6.100" },
     { name = "pytest", specifier = ">=8" },
     { name = "pytest-asyncio", specifier = ">=1" },
@@ -338,7 +338,7 @@ wheels = [
 [[package]]
 name = "demo-ca"
 version = "0.0.0"
-source = { git = "ssh://git@github.com/bakobo/demo-ca?rev=fc75bf3c9f2b5f3449f61eb485ce9aac37ea1b08#fc75bf3c9f2b5f3449f61eb485ce9aac37ea1b08" }
+source = { git = "ssh://git@github.com/bakobo/demo-ca?rev=091eb5da7c6b51c1c4e7fb4eefd59d6280948bdc#091eb5da7c6b51c1c4e7fb4eefd59d6280948bdc" }
 dependencies = [
     { name = "bakobo-errors" },
     { name = "blake3" },
