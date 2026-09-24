@@ -200,13 +200,33 @@ async def _verified_binding(lockbox, *, bindkey: bytes, tel, holder, start, end,
     if not (sad["i"] == attributes.get("i") == holder):
         raise errors.BINDING_AID_MISMATCH(issuer=sad["i"], issuee=attributes.get("i"),
                                           holder=holder)
-    valid_from = _instant(attributes.get("validFrom") or attributes["dt"])
+    # validFrom when stated; otherwise the issuance recorded in the registry event heti verified,
+    # not the credential's own dt, which is only the holder's word (Copilot on #6).
+    valid_from = (_instant(attributes["validFrom"]) if "validFrom" in attributes
+                  else _issued_in_registry(tel, verdict.head_said))
     valid_until = _instant(attributes["validUntil"])
     if start < valid_from or end > valid_until:
         raise errors.BINDING_OUT_OF_WINDOW(start=start.isoformat(), end=end.isoformat(),
                                            valid_from=valid_from.isoformat(),
                                            valid_until=valid_until.isoformat())
     return bound_key(attributes)
+
+
+def _issued_in_registry(tel: bytes, head_said: str) -> datetime.datetime:
+    """The dt of the registry event heti accepted as this binding's live head, to the second.
+
+    KERI key events carry no time, so this is the most authoritative time there is: still set by
+    the issuer, but inside a registry event whose SAID heti verified against the issuer's KEL. It
+    is floored to the whole second because a JWT's times are whole seconds, and a derivation in
+    the same second as the issuance would otherwise fall before it.
+    """
+    stream = strip_genus(tel)
+    events, position = {}, 0
+    while (start := stream.find(b'{"v":"ACDC', position)) >= 0:
+        event = serdering.SerderACDC(raw=stream[start:])
+        events[event.said] = event.sad
+        position = start + event.size
+    return _instant(events[head_said]["dt"]).replace(microsecond=0)
 
 
 def demand_live_binding(verdict) -> None:

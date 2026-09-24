@@ -129,7 +129,7 @@ class Graph:
         return Binding(acdc=self.agent.acdc, chain=self.agent.chain, jwk=None, registry=None)
 
     async def issue_binding(self, issuer=None, *, issuee=None, jwk=None, valid_from=None,
-                            valid_until=None):
+                            valid_until=None, declared=None):
         """A bindkey-private: the holder declares, to itself, a P-256 key for derivation."""
         issuer = issuer or self.guy
         if jwk is None:
@@ -137,7 +137,7 @@ class Graph:
             jwk = {k: public.as_dict(private=False)[k] for k in ("kty", "crv", "x", "y")}
         now = _now()
         attributes = {
-            "dt": now.isoformat(), "purpose": "holderBindingForDerivation",
+            "dt": (declared or now).isoformat(), "purpose": "holderBindingForDerivation",
             "pubkey": jwk, "keyFormat": "jwk",
             "validUntil": (valid_until or now + datetime.timedelta(days=1)).isoformat(),
         }
@@ -641,3 +641,14 @@ async def test_a_compacted_binding_is_refused_by_name(graph, demo_bridge, holder
     """The schema permits a compact a-section, and heti verifies one; there is no key to bind."""
     with raises_code(errors.COMPACT_ATTRIBUTES):
         await _derive(graph, demo_bridge, holder, bindkey=_compacted(holder))
+
+
+async def test_without_valid_from_the_window_starts_at_the_verified_issuance(graph, demo_bridge,
+                                                                            raises_code):
+    """Copilot on #6: the declared dt is the holder's own word. The registry's issuance event is
+    the record heti verified, so a backdated dt cannot open the window earlier."""
+    now = _now()
+    backdated = await graph.issue_binding(declared=now - 3 * HOUR)
+    with raises_code(errors.BINDING_OUT_OF_WINDOW):
+        await _derive(graph, demo_bridge, backdated, issued_at=now - HOUR)
+    await _derive(graph, demo_bridge, backdated, issued_at=_now())
