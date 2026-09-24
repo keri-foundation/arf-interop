@@ -738,3 +738,27 @@ async def test_a_derivative_in_the_issuance_second_but_before_it_is_refused(grap
             microseconds=1))
     await _derive(graph, demo_bridge, binding, clock=lambda: issued)
 
+
+
+def _off_curve_cesr() -> str:
+    """A 1AAJ CESR key whose compressed point has an x with no point on P-256."""
+    from keri.core.coring import Matter, MtrDex
+
+    for x in range(1, 256):
+        raw = b"\x02" + x.to_bytes(32, "big")
+        try:
+            ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), raw)
+        except ValueError:
+            return Matter(raw=raw, code=MtrDex.ECDSA_256r1).qb64
+    raise AssertionError("no off-curve x found")  # pragma: no cover
+
+
+@pytest.mark.parametrize("attributes", [
+    {"keyFormat": "jwk", "pubkey": {"kty": "EC", "crv": "P-256", "x": "A" * 43, "y": "A" * 43}},
+    {"keyFormat": "cesr", "pubkey": _off_curve_cesr()},
+], ids=["jwk-origin", "cesr-off-curve"])
+def test_an_off_curve_key_is_refused(attributes, raises_code):
+    """schema#11 Copilot finding, declined there because joserfc and cryptography already refuse
+    these; this pins that they do, so a library change cannot silently let one through."""
+    with raises_code(errors.HOLDER_KEY_INVALID):
+        sedi.bound_key(attributes)
