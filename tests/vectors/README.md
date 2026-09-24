@@ -84,4 +84,4 @@ SEDI Core, copied verbatim from `bakobo/schema` at `1ad7659` (2026-09-23): `sedi
 
 ## `bindkey-private.schema.json` and `bindkey-private.rules.json`
 
-bakobo/schema's `bindkey-private` 1.0.0, copied verbatim from branch `private-bindkey` at `a8abd55` (2026-09-23), SAID `EB54v9pVk2tdD04lPpgD2NkHZ9Sb1zM-vQ2NLA8EgLJ-`, together with its rules document. `tests/test_sedi_core.py` has Guy issue one to himself, and `derive_sedi_core` verifies it and binds `cnf` to its key (`this.i` @owfbhhwv). The pin must move to `main` once that branch merges.
+bakobo/schema's `bindkey-private` 1.0.0, copied verbatim from branch `private-bindkey` at `443651f` (2026-09-24), SAID `EEvByHMKmDG_pEaVLlvt40t5U76g0V5u3jqke7mVTYS4`, together with its rules document. `tests/test_sedi_core.py` has Guy issue one to himself, and `derive_sedi_core` verifies it and binds `cnf` to its key (`this.i` @owfbhhwv). The pin must move to `main` once that branch merges.
