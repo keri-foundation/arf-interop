@@ -212,9 +212,12 @@ async def holder(graph):
 
 
 async def _derive(graph, bridge, holder, **overrides):
+    """Derive, with ``issued_at=`` meaning "the reissuer's clock reads this" (@owfbhhwv)."""
+    if "issued_at" in overrides:
+        moment = overrides.pop("issued_at")
+        overrides.setdefault("clock", lambda: moment)
     arguments = dict(acdc=graph.core.acdc, tel=graph.core.chain, far=graph.far, bridge=bridge,
-                     policy=POLICY, bindkey=holder.acdc, bindkey_tel=holder.chain,
-                     issued_at=_now(), lifetime=HOUR)
+                     policy=POLICY, bindkey=holder.acdc, bindkey_tel=holder.chain, lifetime=HOUR)
     arguments.update(overrides)
     return await sedi.derive_sedi_core(**arguments)
 
@@ -345,8 +348,7 @@ async def test_a_credential_that_is_not_core_is_refused(lockbox, demo_bridge, ho
     with raises_code(errors.NOT_SEDI_CORE):
         await sedi.derive_sedi_core(acdc=other.acdc, tel=other.chain, far=None,
                                     bridge=demo_bridge, policy=POLICY, bindkey=holder.acdc,
-                                    bindkey_tel=holder.chain,
-                                    issued_at=_now(), lifetime=HOUR)
+                                    bindkey_tel=holder.chain, lifetime=HOUR)
 
 
 # --- the bridge has to be what the posture says it is ---
@@ -660,27 +662,57 @@ async def test_without_valid_from_the_window_starts_at_the_verified_issuance(gra
     await _derive(graph, demo_bridge, backdated, issued_at=_now() + datetime.timedelta(seconds=1))
 
 
-# --- the reissuer's clock is authoritative (Codex on #6) ---
+# --- the reissuer's clock dates the derivative (Codex on #6) ---
 
-async def test_a_derivative_may_not_claim_an_earlier_time_than_the_reissuers_clock(
-        graph, demo_bridge, raises_code):
-    """The binding is self-issued, so its registry dt is the holder's choice. Whatever it says,
-    a derivative is never dated before the reissuer's own now, less the clock-skew leeway."""
-    from arf_interop.verify import LEEWAY
+class _SlowLockbox:
+    """Verifies for real, and the reissuer's clock advances by ``delay`` during each verification."""
 
-    now = _now()
-    backdated = await graph.issue_binding(declared=now - 3 * HOUR, valid_from=now - 3 * HOUR)
-    with raises_code(errors.BACKDATED_DERIVATIVE):
-        await _derive(graph, demo_bridge, backdated, issued_at=now - HOUR, clock=lambda: now)
-    with raises_code(errors.BACKDATED_DERIVATIVE):
-        await _derive(graph, demo_bridge, backdated,
-                      issued_at=now - LEEWAY - datetime.timedelta(seconds=1), clock=lambda: now)
-    await _derive(graph, demo_bridge, backdated, issued_at=now - LEEWAY, clock=lambda: now)
+    def __init__(self, lockbox, now: list, delay: datetime.timedelta):
+        self._lockbox, self._now, self._delay = lockbox, now, delay
+
+    async def verify_acdc(self, **kwargs):
+        verdict = await self._lockbox.verify_acdc(**kwargs)
+        self._now[0] += self._delay
+        return verdict
 
 
-async def test_the_default_clock_is_the_system_clock(graph, demo_bridge, holder, raises_code):
-    with raises_code(errors.BACKDATED_DERIVATIVE):
-        await _derive(graph, demo_bridge, holder, issued_at=_now() - HOUR)
+async def test_the_clock_is_read_after_verification_and_is_the_iat(graph, demo_bridge, holder):
+    """A slow verification cannot sign an iat that was stale before signing began."""
+    start = _now()
+    now = [start]
+    demo_bridge.lockbox = _SlowLockbox(demo_bridge.lockbox, now, delay=2 * datetime.timedelta(
+        minutes=1))
+    _, payload = _parts(await _derive(graph, demo_bridge, holder, clock=lambda: now[0]))
+    assert now[0] == start + 4 * datetime.timedelta(minutes=1), "two verifications, two delays"
+    assert payload["iat"] == int(now[0].timestamp())
+    assert payload["exp"] == payload["iat"] + int(HOUR.total_seconds())
+
+
+async def test_the_default_clock_is_the_system_clock(graph, demo_bridge, holder):
+    before = datetime.datetime.now(datetime.UTC)
+    _, payload = _parts(await _derive(graph, demo_bridge, holder))
+    after = datetime.datetime.now(datetime.UTC)
+    assert int(before.timestamp()) <= payload["iat"] <= int(after.timestamp()) + 1
+
+
+async def test_a_sub_second_start_is_compared_as_encoded(graph, demo_bridge, raises_code):
+    """The encoded iat is whole seconds, so a fractional comparison could admit one below the start."""
+    whole = _now() + HOUR
+    starts = whole + datetime.timedelta(milliseconds=500)
+    binding = await graph.issue_binding(valid_from=starts, valid_until=whole + 3 * HOUR)
+    later_in_that_second = whole + datetime.timedelta(milliseconds=700)
+    _, payload = _parts(await _derive(graph, demo_bridge, binding,
+                                      issued_at=later_in_that_second))
+    assert payload["iat"] == int(whole.timestamp()) + 1, "rounded up, never truncated below"
+    assert payload["iat"] >= starts.timestamp()
+    earlier_in_the_second_before = whole - datetime.timedelta(milliseconds=300)
+    with raises_code(errors.BINDING_OUT_OF_WINDOW):
+        await _derive(graph, demo_bridge, binding, issued_at=earlier_in_the_second_before)
+
+
+async def test_a_naive_clock_is_refused(graph, demo_bridge, holder, raises_code):
+    with raises_code(errors.NAIVE_TIME):
+        await _derive(graph, demo_bridge, holder, clock=lambda: datetime.datetime(2026, 10, 1))
 
 
 def test_the_registry_time_is_rounded_up_to_the_second():
@@ -702,6 +734,7 @@ async def test_a_derivative_in_the_issuance_second_but_before_it_is_refused(grap
         pytest.skip("heti issued on a whole second, so there is no sub-second boundary to test")
     floor = issued.replace(microsecond=0)
     with raises_code(errors.BINDING_OUT_OF_WINDOW):
-        await _derive(graph, demo_bridge, binding, issued_at=floor, clock=lambda: floor)
-    await _derive(graph, demo_bridge, binding, issued_at=sedi.ceil_second(issued),
-                  clock=lambda: floor)
+        await _derive(graph, demo_bridge, binding, clock=lambda: floor - datetime.timedelta(
+            microseconds=1))
+    await _derive(graph, demo_bridge, binding, clock=lambda: issued)
+

@@ -18,7 +18,6 @@ from .eaa import mint_eaa
 from .governance import check_governance
 from .keri_signer import KeriSigner
 from .pipeline import RECENCY, _salt, strip_genus
-from .verify import LEEWAY
 from .disclosures import Disclosure
 
 CORE_SCHEMAS = {
@@ -55,7 +54,6 @@ BINDKEY_SCHEMA = "EEOlXEm4qnRfnZMEOmK9dI-ZzPWpGzq4zSr8V_Lbg9uA"
 
 async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, policy: str,
                            bindkey: bytes, bindkey_tel: bytes | None,
-                           issued_at: datetime.datetime,
                            lifetime: datetime.timedelta, vct: str = VCT,
                            recency: float = RECENCY, clock=None) -> str:
     """Verify a SEDI Core with its far nodes, then mint a derivative under the bridge's leaf.
@@ -70,21 +68,17 @@ async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, polic
     ``bindkey`` and ``bindkey_tel`` are the holder's private bindkey and its registry evidence.
     heti verifies it, it must be live, issued by the Core's own issuee to itself, and valid for
     the whole derivative lifetime, and its P-256 key becomes ``cnf`` (@owfbhhwv).
+
+    There is no issued_at: ``clock`` (the system clock by default) is read once, after both
+    credentials are verified and immediately before signing, and that reading rounded up to the
+    whole second is the derivative's ``iat``. Every window is checked against the exact
+    whole-second values that are encoded (@owfbhhwv, Codex on #6).
     """
     # A non-empty string, not merely truthy: True, 1 or a mapping would be signed into the
     # evidence claim as though it named a policy.
     if not (isinstance(policy, str) and policy):
         raise errors.POLICY_MISSING()
-    if issued_at.tzinfo is None:
-        raise errors.NAIVE_TIME(field="issued_at")
-    # The reissuer's clock is authoritative: every time the holder's binding carries is the
-    # holder's to choose, so none of them may let a derivative claim an earlier time than now.
-    now = (clock or _system_now)()
-    if issued_at < now - LEEWAY:
-        raise errors.BACKDATED_DERIVATIVE(issued_at=issued_at.isoformat(), now=now.isoformat(),
-                                          leeway=LEEWAY)
     issuer = _issuer_uri(bridge.cert)
-    _demand_inside(bridge.cert, issued_at, issued_at + lifetime)
     _demand_p256_leaf(bridge.cert)
     governance = check_governance(facet=bridge.facet, cert=bridge.cert)
     if not governance.anchored:
@@ -100,10 +94,23 @@ async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, polic
     # judging the binding against nothing would report the wrong obstacle.
     if not isinstance(section, dict):
         raise errors.COMPACT_ATTRIBUTES()
-    holder_key = await _verified_binding(bridge.lockbox, bindkey=bindkey, tel=bindkey_tel,
-                                         holder=section.get("i"),
-                                         start=issued_at, end=issued_at + lifetime,
-                                         recency=recency)
+    holder_key, valid_from, valid_until = await _verified_binding(
+        bridge.lockbox, bindkey=bindkey, tel=bindkey_tel, holder=section.get("i"),
+        recency=recency)
+
+    # One reading of the reissuer's clock, after every verification and just before signing. The
+    # start and end are the whole seconds mint_eaa encodes as iat and exp, and every window is
+    # checked against exactly those values.
+    now = (clock or _system_now)()
+    if now.tzinfo is None:
+        raise errors.NAIVE_TIME(field="clock")
+    start = ceil_second(now)
+    end = start + datetime.timedelta(seconds=int(lifetime.total_seconds()))
+    _demand_inside(bridge.cert, start, end)
+    if start < valid_from or end > valid_until:
+        raise errors.BINDING_OUT_OF_WINDOW(start=start.isoformat(), end=end.isoformat(),
+                                           valid_from=valid_from.isoformat(),
+                                           valid_until=valid_until.isoformat())
     evidence = {
         "type": EVIDENCE_TYPE,
         "acdc": verdict.said,
@@ -117,7 +124,7 @@ async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, polic
         issuer=issuer,
         chain=[bridge.cert],
         key=KeriSigner(bridge.facet),
-        issued_at=issued_at,
+        issued_at=start,
         lifetime=lifetime,
         holder_key=holder_key,
         claims={"evidence": [evidence]},
@@ -176,8 +183,12 @@ def _demand_inside(cert: x509.Certificate, start: datetime.datetime,
                                           cert_end=cert_end.isoformat())
 
 
-async def _verified_binding(lockbox, *, bindkey: bytes, tel, holder, start, end, recency):
-    """The key a verified, live, self-issued binding from ``holder`` declares for this window."""
+async def _verified_binding(lockbox, *, bindkey: bytes, tel, holder, recency):
+    """A verified, live, self-issued binding from ``holder``: its key and its window.
+
+    The start is rounded up to the whole second, so comparing it with a whole-second iat can only
+    narrow the window. The caller checks the window, once the derivative's time is known.
+    """
     from bakobo.errors import BakoboError
     from heti.anchored.produce import errors as heti_errors
 
@@ -209,14 +220,10 @@ async def _verified_binding(lockbox, *, bindkey: bytes, tel, holder, start, end,
                                           holder=holder)
     # validFrom when stated; otherwise the issuance recorded in the registry event heti verified,
     # not the credential's own dt, which is only the holder's word (Copilot on #6).
-    valid_from = (_instant(attributes["validFrom"]) if "validFrom" in attributes
-                  else ceil_second(registry_issuance(tel, verdict.head_said)))
+    valid_from = ceil_second(_instant(attributes["validFrom"]) if "validFrom" in attributes
+                             else registry_issuance(tel, verdict.head_said))
     valid_until = _instant(attributes["validUntil"])
-    if start < valid_from or end > valid_until:
-        raise errors.BINDING_OUT_OF_WINDOW(start=start.isoformat(), end=end.isoformat(),
-                                           valid_from=valid_from.isoformat(),
-                                           valid_until=valid_until.isoformat())
-    return bound_key(attributes)
+    return bound_key(attributes), valid_from, valid_until
 
 
 def registry_issuance(tel: bytes, head_said: str | None = None) -> datetime.datetime:

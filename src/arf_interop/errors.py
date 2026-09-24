@@ -766,14 +766,3 @@ BINDING_OUT_OF_WINDOW = ErrorCode(
     hint="A derivative must not outlive the key binding it carries, or its cnf would name a key "
          "the holder no longer vouches for.",
 )
-
-BACKDATED_DERIVATIVE = ErrorCode(
-    "e.input.range.derivative.backdated.f",
-    "A derivative may not be dated earlier than the reissuer's own clock.",
-    detail="It would be issued at {issued_at}, and the reissuer's clock reads {now}, with a "
-           "tolerance of {leeway}.",
-    args=("issued_at", "now", "leeway"),
-    hint="The holder's binding is self-issued, so every time in it is the holder's to choose. The "
-         "reissuer's clock is the one time the holder cannot move, so it bounds the derivative "
-         "from below (Codex review on #6).",
-)
