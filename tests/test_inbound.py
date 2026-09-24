@@ -16,7 +16,7 @@ from cryptography.hazmat.primitives import serialization
 
 from arf_interop import errors, inbound
 from arf_interop.pipeline import strip_genus
-from arf_interop.verify import verify_eaa
+from arf_interop.verify import CHECKS, verify_eaa
 
 VECTORS = pathlib.Path(__file__).parent / "vectors"
 SCHEMA_RAW = (VECTORS / "foreign-evidence.schema.json").read_bytes()
@@ -73,7 +73,10 @@ async def test_a_genuine_pid_yields_an_evidence_acdc_that_verifies(reissuer):
 async def test_the_evidence_names_every_check_that_ran_and_every_caveat(reissuer):
     expected = verify_eaa(token=_pid(), anchors=[_eu_ca()], now=WHEN)
     attributes = _attributes(await _record(reissuer))
-    assert attributes["checks"] == list(expected.checks)
+    assert [c["name"] for c in attributes["checks"]] == list(CHECKS), "every check, in order"
+    assert [c["name"] for c in attributes["checks"] if c["outcome"] == "passed"] == list(
+        expected.checks)
+    assert {c["outcome"] for c in attributes["checks"]} == {"passed", "not-performed"}
     assert attributes["caveats"] == [caveat.code for caveat in expected.caveats]
     assert attributes["caveats"], "the EU PID's revocation went unchecked, and the record says so"
 
@@ -106,7 +109,7 @@ async def test_a_supplied_crl_is_recorded_as_a_check(reissuer):
     crl = (VECTORS / "eudi-pid-ca-ut-02.crl").read_bytes()
     attributes = _attributes(await _record(reissuer, now=IN_CRL_WINDOW,
                                            crl_resolver=lambda uri: crl))
-    assert "certificate-revocation" in attributes["checks"]
+    assert {"name": "certificate-revocation", "outcome": "passed"} in attributes["checks"]
 
 
 # --- a credential that does not verify yields nothing ---
@@ -186,4 +189,18 @@ async def test_a_credential_without_iss_is_recorded_without_foreign_issuer(reiss
                                            anchors=[foreign_issuer.anchor]))
     assert "foreignIssuer" not in attributes
     assert attributes["credentialType"] == "urn:example:no-iss"
-    assert "x5t-thumbprint" in attributes["checks"]
+    assert {"name": "x5t-thumbprint", "outcome": "passed"} in attributes["checks"]
+
+
+async def test_heti_itself_refuses_a_record_claiming_a_failed_check(reissuer):
+    """The schema's prefixItems are enforced at issuance, not only in bakobo/schema's CI."""
+    from bakobo.errors import BakoboError
+
+    good = json.loads(strip_genus((await _record(reissuer)).acdc))["a"]
+    attributes = {k: v for k, v in good.items() if k not in ("d", "u", "i")}
+    attributes["checks"] = [dict(c) for c in attributes["checks"]]
+    attributes["checks"][0]["outcome"] = "failed"
+    with pytest.raises(BakoboError):
+        await reissuer.registry.issue(schema=reissuer.schema, attributes=attributes,
+                                      issuee=reissuer.presenter.aid,
+                                      rules=inbound.FOREIGN_EVIDENCE_RULES)

@@ -25,8 +25,8 @@ def _eu_ca() -> x509.Certificate:
 def test_the_vocabulary_is_the_foreign_evidence_schemas():
     """Shared with bakobo/schema foreign-evidence, whose enum is closed (@vho4mibp)."""
     schema = json.loads((VECTORS / "foreign-evidence.schema.json").read_text())
-    enum = schema["properties"]["a"]["oneOf"][1]["properties"]["checks"]["items"]["enum"]
-    assert list(CHECKS) == enum
+    checks = schema["properties"]["a"]["oneOf"][1]["properties"]["checks"]["prefixItems"]
+    assert list(CHECKS) == [item["properties"]["name"]["const"] for item in checks]
 
 
 def test_the_eu_pid_with_only_its_anchor_runs_the_unconditional_checks():

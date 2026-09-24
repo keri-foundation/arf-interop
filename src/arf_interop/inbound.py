@@ -3,7 +3,7 @@
 The credential is verified by its own rules with :func:`verify_eaa`, against anchors the caller
 chose, and only then does the reissuer issue a bakobo/schema ``foreign-evidence`` ACDC to the
 presenter. The record names the format, the type, the issuer, every certificate in the chain and
-the anchor it ended in, every check that ran and every one that could not, and when. It carries no
+the anchor it ended in, every check in the vocabulary with its outcome, the caveats, and when. It carries no
 claim value from the foreign credential and no digest of it (bakobo/schema @vho4mibp).
 
 Fail closed: the verifier's refusal propagates, so a credential that does not verify yields no
@@ -19,7 +19,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 
 from . import errors
-from .verify import verify_eaa
+from .verify import CHECKS, verify_eaa
 
 FOREIGN_EVIDENCE_RULES = "ELGhB_hackGxbEGXJFS5joB4w1FsBHCxvYsF14cOltoL"
 """The SAID of foreign-evidence's rules document, carried compacted: the language lives in
@@ -47,7 +47,10 @@ async def record_foreign_evidence(*, token: str, anchors, now: datetime.datetime
         "credentialType": verdict.claims["vct"],
         "issuerChain": [_named(cert) for cert in verdict.chain],
         "trustAnchor": _named(verdict.anchor),
-        "checks": list(verdict.checks),
+        # Every check in the vocabulary, in order, with its outcome. There is no "failed": a
+        # failed check refused the credential above, so it never reaches a record (@vho4mibp).
+        "checks": [{"name": name, "outcome": "passed" if name in verdict.checks
+                    else "not-performed"} for name in CHECKS],
         "caveats": [caveat.code for caveat in verdict.caveats],
         "verifiedAt": now.isoformat(),
     }

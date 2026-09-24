@@ -88,4 +88,4 @@ bakobo/schema's `bindkey-private` 1.0.0, copied verbatim from branch `private-bi
 
 ## `foreign-evidence.schema.json` and `foreign-evidence.rules.json`
 
-bakobo/schema's `foreign-evidence` 1.0.0, copied verbatim from branch `foreign-evidence` at `4cf41c9` (2026-09-24), SAID `EF5YZr7JLPNXKbq1PEnpTf1IsrgxLFZyVqfoR_vniUgY`, and its rules document, SAID `ELGhB_hackGxbEGXJFS5joB4w1FsBHCxvYsF14cOltoL`. `tests/test_inbound.py` issues it for the Commission's test PID, and `tests/test_checks.py` holds its `checks` enum equal to `verify.CHECKS`. The pin must move to `main` once that branch merges.
+bakobo/schema's `foreign-evidence` 1.0.0, copied verbatim from branch `foreign-evidence` at `e185cf4` (2026-09-24), SAID `EAfGFgQdYLq0Ao0QKngUxkNNWd5SZFF3E_ALuhroW9jV`, and its rules document, SAID `ELGhB_hackGxbEGXJFS5joB4w1FsBHCxvYsF14cOltoL`. `tests/test_inbound.py` issues it for the Commission's test PID, and `tests/test_checks.py` holds its `checks` vocabulary equal to `verify.CHECKS`. The pin must move to `main` once that branch merges.
