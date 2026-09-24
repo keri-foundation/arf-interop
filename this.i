@@ -516,3 +516,20 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         can admit a whole-second value that falls outside the window.
         Tradeoff: the SMAID-versus-copy question stays where D5 put it. The binding's AID is whatever
         the Core names in a.i, and this code does not decide which kind of AID that is.
+    A verified foreign credential becomes an evidence ACDC naming every check that ran = decision:
+      id: kzjj3bkv
+      why: >
+        Plan M9: a credential Bakobo did not produce, first the EU reference issuer's test PID, is
+        verified by its own rules, and the reissuer issues a bakobo/schema foreign-evidence ACDC to
+        the presenter recording what was checked. verify_eaa already refused anything it could
+        not accept and reported what it could not check as caveats, but it never said what it DID
+        check, so an evidence record could only have listed checks from a hand-kept list that the
+        verifier could silently stop matching. So Verdict gains checks: the names of the checks that
+        ran on this token, built in verify_eaa from the same calls and return values that decide
+        the verdict. The conditional ones, thumbprint, certificate revocation, issuer binding, key
+        binding and status list, appear only when they actually ran. The evidence ACDC copies that
+        tuple, its caveats and the chain's certificate digests, and nothing else from the token: no
+        claim value and no token digest (bakobo/schema @vho4mibp). A refused credential yields no
+        ACDC, because the verifier's refusal propagates before anything is issued, as the
+        outbound pipeline does. Tradeoff: the check names become a vocabulary shared with a schema
+        in another repo, and a test holds the two equal.
