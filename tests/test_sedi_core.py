@@ -283,20 +283,20 @@ async def test_without_the_far_node_nothing_is_minted(graph, demo_bridge, holder
         await _derive(graph, demo_bridge, holder, far=None)
 
 
-async def test_a_revoked_agent_credential_mints_nothing(graph, demo_bridge, holder):
-    from bakobo.errors import BakoboError
+async def test_a_revoked_agent_credential_mints_nothing(graph, demo_bridge, holder, raises_code):
+    from heti.anchored.produce import errors as heti_errors
 
     revocation = await graph.agent_registry.revoke(said=_said(graph.agent))
-    with pytest.raises(BakoboError):
+    with raises_code(heti_errors.FAR_NODE_REVOKED):
         await _derive(graph, demo_bridge, holder,
                       far=[(graph.agent.acdc, revocation.chain)])
 
 
-async def test_a_revoked_core_mints_nothing(graph, demo_bridge, holder):
-    from bakobo.errors import BakoboError
+async def test_a_revoked_core_mints_nothing(graph, demo_bridge, holder, raises_code):
+    from heti.anchored.produce import errors as heti_errors
 
     revocation = await graph.core_registry.revoke(said=_said(graph.core))
-    with pytest.raises(BakoboError):
+    with raises_code(heti_errors.ACDC_REVOKED):
         await _derive(graph, demo_bridge, holder, tel=revocation.chain)
 
 
