@@ -160,6 +160,15 @@ class Verdict:
     proof was checked.
     """
 
+    checks: tuple[str, ...]
+    """The checks that ran on this token, named from :data:`CHECKS` and in that order.
+
+    Built from the same calls and return values that decide the verdict, so it cannot list a
+    check that did not run (@kzjj3bkv). The conditional ones appear only when they did: the
+    thumbprint when the header carries ``x5t#S256``, revocation when a resolver was supplied,
+    issuer binding when the leaf names ``iss``, key binding when a KB-JWT was checked.
+    """
+
     caveats: tuple[Caveat, ...]
     """Every check that could not be performed, as ``w.`` codes from ``caveats.py``.
 
@@ -240,11 +249,28 @@ def verify_eaa(*, token: str, anchors, now: datetime.datetime,
     checked, unknown = _check_revocation(claims, anchors=anchors, now=now,
                                          resolver=status_resolver, strict=strict)
     noted = tuple(c for c in (unbound, unproven, unknown, standing) if c is not None)
+    ran = {"size-bound", "framing", "typ", "chain", "signature", "time-window",
+           "disclosure-digests"}
+    ran |= {name for name, did in (("x5t-thumbprint", "x5t#S256" in header),
+                                   ("certificate-revocation", certificates_checked),
+                                   ("issuer-binding", issuer_bound),
+                                   ("key-binding", bound),
+                                   ("status-list", checked)) if did}
     return Verdict(claims=claims, issuer=claims.get("iss"), certificate=chain[0],
                    certificates_checked=certificates_checked,
                    revocation_checked=checked, holder_bound=bound,
-                   issuer_bound=issuer_bound, caveats=noted)
+                   issuer_bound=issuer_bound, caveats=noted,
+                   checks=tuple(name for name in CHECKS if name in ran))
 
+
+CHECKS = ("size-bound", "framing", "typ", "x5t-thumbprint", "chain", "certificate-revocation",
+          "signature", "time-window", "issuer-binding", "disclosure-digests", "key-binding",
+          "status-list")
+"""Every check :func:`verify_eaa` can run, in the order it runs them.
+
+The same closed vocabulary as bakobo/schema foreign-evidence's ``checks`` enum (@vho4mibp),
+held equal by a test, so an evidence record can only name a check this verifier performs.
+"""
 
 CREDENTIAL_TYPES = ("dc+sd-jwt", "vc+sd-jwt")
 """``dc+sd-jwt`` is draft-18's media type; ``vc+sd-jwt`` is what issuers predating the rename emit.

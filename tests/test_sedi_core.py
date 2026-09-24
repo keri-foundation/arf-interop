@@ -237,6 +237,7 @@ async def test_a_walked_core_becomes_a_verifiable_attestation(graph, demo_bridge
     token = await _derive(graph, demo_bridge, holder)
     verdict = verify_eaa(token=token, anchors=[demo_bridge.root], now=_now(),
                          require_issuer_binding=True, leeway=datetime.timedelta(0))
+    assert "issuer-binding" in verdict.checks, "the demo-ca leaf's SAN binds iss"
     for name, value in WIRE.items():
         assert verdict.claims[name] == value
     assert verdict.claims["iss"] == ISS
