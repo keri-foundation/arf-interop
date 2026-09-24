@@ -762,3 +762,76 @@ def test_an_off_curve_key_is_refused(attributes, raises_code):
     these; this pins that they do, so a library change cannot silently let one through."""
     with raises_code(errors.HOLDER_KEY_INVALID):
         sedi.bound_key(attributes)
+
+
+# --- time zones and exact starts (Codex on #6, third round) ---
+
+NEW_YORK = __import__("zoneinfo").ZoneInfo("America/New_York")
+
+
+async def _bridge_around(lockbox, moment: datetime.datetime):
+    """A demo-ca root and leaf whose windows cover ``moment``, however far from today it is."""
+    from demo_ca import profiles
+    from heti.anchored.produce import Algorithm
+
+    from arf_interop.governance import anchor_certificate
+    from arf_interop.keri_signer import KeriSigner
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    utc = moment.astimezone(datetime.UTC).replace(microsecond=0)
+    root = profiles.sdjwt_root(key=key, not_before=utc - 10 * datetime.timedelta(days=1))
+    facet = await lockbox.mint(witnesses=(), toad=0, algorithm=Algorithm.P256)
+    leaf = profiles.sdjwt_leaf(issuer=(root, key), subject_key=KeriSigner(facet).public_key(),
+                               iss=ISS, not_before=utc - 5 * datetime.timedelta(days=1),
+                               lifetime=10 * datetime.timedelta(days=1))
+    await anchor_certificate(facet=facet, cert=leaf)
+    return DemoBridge(lockbox=lockbox, facet=facet, cert=leaf, root=root)
+
+
+async def test_spring_forward_exp_is_checked_in_epoch_seconds(graph, lockbox, raises_code):
+    """New York 2026-03-08 01:30 EST plus two hours is 04:30 EDT on the epoch but 03:30 on the wall.
+    A window checked in wall time let exp outlive it by the lost hour."""
+    clock_reading = datetime.datetime(2026, 3, 8, 1, 30, tzinfo=NEW_YORK)
+    utc = clock_reading.astimezone(datetime.UTC)
+    bridge = await _bridge_around(lockbox, clock_reading)
+    # Ends at 08:00Z: after the wall-clock end (03:30 EDT = 07:30Z), before the real exp (08:30Z).
+    binding = await graph.issue_binding(valid_from=utc - HOUR,
+                                        valid_until=utc + datetime.timedelta(minutes=90))
+    with raises_code(errors.BINDING_OUT_OF_WINDOW):
+        await _derive(graph, bridge, binding, clock=lambda: clock_reading, lifetime=2 * HOUR)
+    roomy = await graph.issue_binding(valid_from=utc - HOUR, valid_until=utc + 3 * HOUR)
+    _, payload = _parts(await _derive(graph, bridge, roomy, clock=lambda: clock_reading,
+                                      lifetime=2 * HOUR))
+    assert payload["iat"] == int(utc.timestamp())
+    assert payload["exp"] == int(utc.timestamp()) + 2 * 3600
+
+
+async def test_fall_back_rounding_never_backdates_iat(graph, lockbox):
+    """2026-11-01 01:00:00.5 with fold=1 is EST, 06:00:00.5Z. Rounding in local time dropped the fold
+    and dated iat an hour early, at 05:00:01Z."""
+    clock_reading = datetime.datetime(2026, 11, 1, 1, 0, 0, 500_000, tzinfo=NEW_YORK, fold=1)
+    utc = clock_reading.astimezone(datetime.UTC)
+    assert utc == datetime.datetime(2026, 11, 1, 6, 0, 0, 500_000, tzinfo=datetime.UTC)
+    bridge = await _bridge_around(lockbox, clock_reading)
+    binding = await graph.issue_binding(valid_from=utc - HOUR, valid_until=utc + 3 * HOUR)
+    _, payload = _parts(await _derive(graph, bridge, binding, clock=lambda: clock_reading))
+    assert payload["iat"] == int(utc.timestamp()) + 1
+
+
+def test_ceil_second_works_in_utc_whatever_the_zone():
+    folded = datetime.datetime(2026, 11, 1, 1, 0, 0, 500_000, tzinfo=NEW_YORK, fold=1)
+    rounded = sedi.ceil_second(folded)
+    assert rounded.utcoffset() == datetime.timedelta(0)
+    assert rounded == datetime.datetime(2026, 11, 1, 6, 0, 1, tzinfo=datetime.UTC)
+
+
+async def test_signing_before_an_exact_valid_from_is_refused(graph, demo_bridge, raises_code):
+    """now .200 against validFrom .500: rounding both up made them equal and let it through."""
+    whole = _now() + HOUR
+    binding = await graph.issue_binding(valid_from=whole + datetime.timedelta(milliseconds=500),
+                                        valid_until=whole + 3 * HOUR)
+    with raises_code(errors.BINDING_OUT_OF_WINDOW):
+        await _derive(graph, demo_bridge, binding,
+                      clock=lambda: whole + datetime.timedelta(milliseconds=200))
+    await _derive(graph, demo_bridge, binding,
+                  clock=lambda: whole + datetime.timedelta(milliseconds=500))

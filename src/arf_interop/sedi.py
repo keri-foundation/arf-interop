@@ -98,17 +98,20 @@ async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, polic
         bridge.lockbox, bindkey=bindkey, tel=bindkey_tel, holder=section.get("i"),
         recency=recency)
 
-    # One reading of the reissuer's clock, after every verification and just before signing. The
-    # start and end are the whole seconds mint_eaa encodes as iat and exp, and every window is
-    # checked against exactly those values.
+    # One reading of the reissuer's clock, after every verification and just before signing,
+    # converted to UTC at once so no later step does wall-clock arithmetic in a zone with DST or
+    # loses a fold in a repeated hour. The raw reading is compared with the exact starts; only
+    # then is it rounded up to the whole-second iat, and iat and exp, the values encoded, are
+    # compared with the ends (@owfbhhwv, Codex on #6).
     now = (clock or _system_now)()
     if now.tzinfo is None:
         raise errors.NAIVE_TIME(field="clock")
+    now = now.astimezone(datetime.UTC)
     start = ceil_second(now)
     end = start + datetime.timedelta(seconds=int(lifetime.total_seconds()))
-    _demand_inside(bridge.cert, start, end)
-    if start < valid_from or end > valid_until:
-        raise errors.BINDING_OUT_OF_WINDOW(start=start.isoformat(), end=end.isoformat(),
+    _demand_inside(bridge.cert, now, end)
+    if now < valid_from or end > valid_until:
+        raise errors.BINDING_OUT_OF_WINDOW(start=now.isoformat(), end=end.isoformat(),
                                            valid_from=valid_from.isoformat(),
                                            valid_until=valid_until.isoformat())
     evidence = {
@@ -186,8 +189,8 @@ def _demand_inside(cert: x509.Certificate, start: datetime.datetime,
 async def _verified_binding(lockbox, *, bindkey: bytes, tel, holder, recency):
     """A verified, live, self-issued binding from ``holder``: its key and its window.
 
-    The start is rounded up to the whole second, so comparing it with a whole-second iat can only
-    narrow the window. The caller checks the window, once the derivative's time is known.
+    Both ends are exact instants in UTC. The caller checks the window once the derivative's time
+    is known, comparing the raw clock reading with the start and the encoded exp with the end.
     """
     from bakobo.errors import BakoboError
     from heti.anchored.produce import errors as heti_errors
@@ -220,8 +223,8 @@ async def _verified_binding(lockbox, *, bindkey: bytes, tel, holder, recency):
                                           holder=holder)
     # validFrom when stated; otherwise the issuance recorded in the registry event heti verified,
     # not the credential's own dt, which is only the holder's word (Copilot on #6).
-    valid_from = ceil_second(_instant(attributes["validFrom"]) if "validFrom" in attributes
-                             else registry_issuance(tel, verdict.head_said))
+    valid_from = (_instant(attributes["validFrom"]) if "validFrom" in attributes
+                  else registry_issuance(tel, verdict.head_said))
     valid_until = _instant(attributes["validUntil"])
     return bound_key(attributes), valid_from, valid_until
 
@@ -245,9 +248,11 @@ def registry_issuance(tel: bytes, head_said: str | None = None) -> datetime.date
 def ceil_second(moment: datetime.datetime) -> datetime.datetime:
     """``moment`` rounded up to the whole second.
 
-    A JWT's times are whole seconds. Rounding the start of a window down would open it up to a
-    second before the event it starts at, so it rounds up and only ever narrows (Codex on #6).
+    A JWT's times are whole seconds, and rounding down would date a derivative before the moment
+    it was made. The arithmetic is done in UTC, because rounding a local time in a repeated
+    fall-back hour can drop its fold and move it an hour (Codex on #6).
     """
+    moment = moment.astimezone(datetime.UTC)
     whole = moment.replace(microsecond=0)
     return whole if whole == moment else whole + datetime.timedelta(seconds=1)
 
@@ -263,7 +268,8 @@ def demand_live_binding(verdict) -> None:
 
 
 def _instant(text: str) -> datetime.datetime:
-    return datetime.datetime.fromisoformat(text)
+    """An RFC 3339 time as an instant in UTC, so every comparison is in one zone."""
+    return datetime.datetime.fromisoformat(text).astimezone(datetime.UTC)
 
 
 def bound_key(attributes: dict):
