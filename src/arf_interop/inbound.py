@@ -3,7 +3,8 @@
 The credential is verified by its own rules with :func:`verify_eaa`, against anchors the caller
 chose, and only then does the reissuer issue a bakobo/schema ``foreign-evidence`` ACDC to the
 presenter. The record names the format, the type, the issuer, every certificate in the chain and
-the anchor it ended in, every check in the vocabulary with its outcome, the caveats, and when. It carries no
+the anchor it ended in, every check in the vocabulary with its outcome (an unperformed check
+carrying the caveat that explains it), and when. It carries no
 claim value from the foreign credential and no digest of it (bakobo/schema @vho4mibp).
 
 Fail closed: the verifier's refusal propagates, so a credential that does not verify yields no
@@ -18,7 +19,7 @@ import hashlib
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 
-from . import errors
+from . import caveats, errors
 from .verify import CHECKS, verify_eaa
 
 FOREIGN_EVIDENCE_RULES = "ELGhB_hackGxbEGXJFS5joB4w1FsBHCxvYsF14cOltoL"
@@ -47,16 +48,41 @@ async def record_foreign_evidence(*, token: str, anchors, now: datetime.datetime
         "credentialType": verdict.claims["vct"],
         "issuerChain": [_named(cert) for cert in verdict.chain],
         "trustAnchor": _named(verdict.anchor),
-        # Every check in the vocabulary, in order, with its outcome. There is no "failed": a
-        # failed check refused the credential above, so it never reaches a record (@vho4mibp).
-        "checks": [{"name": name, "outcome": "passed" if name in verdict.checks
-                    else "not-performed"} for name in CHECKS],
-        "caveats": [caveat.code for caveat in verdict.caveats],
+        "checks": _outcomes(verdict),
         "verifiedAt": now.isoformat(),
     }
     if verdict.issuer:
         attributes["foreignIssuer"] = verdict.issuer
     return await registry.issue(schema=schema, attributes=attributes, issuee=issuee, rules=rules)
+
+
+CHECK_FOR_CAVEAT = {
+    caveats.CERTIFICATE_STANDING_UNCHECKED.code: "certificate-revocation",
+    caveats.ISSUER_UNBOUND.code: "issuer-binding",
+    caveats.HOLDER_UNBOUND.code: "key-binding",
+    caveats.REVOCATION_UNCHECKED.code: "status-list",
+}
+"""Each warning the verifier can emit, and the one check it explains. foreign-evidence pins the
+same pairs, so a record's caveat always sits on the check it belongs to (@vho4mibp)."""
+
+
+def _outcomes(verdict) -> list[dict]:
+    """Every check in the vocabulary, in order, with its outcome.
+
+    passed when it ran; not-performed with its caveat when the verifier skipped it and said why;
+    not-applicable when there was nothing to check, which only an absent x5t#S256 produces. There
+    is no failed: a failed check refused the credential before this runs.
+    """
+    skipped = {CHECK_FOR_CAVEAT[caveat.code]: caveat.code for caveat in verdict.caveats}
+    outcomes = []
+    for name in CHECKS:
+        if name in verdict.checks:
+            outcomes.append({"name": name, "outcome": "passed"})
+        elif name in skipped:
+            outcomes.append({"name": name, "outcome": "not-performed", "caveat": skipped[name]})
+        else:
+            outcomes.append({"name": name, "outcome": "not-applicable"})
+    return outcomes
 
 
 def _named(cert: x509.Certificate) -> dict:

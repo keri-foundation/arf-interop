@@ -76,9 +76,11 @@ async def test_the_evidence_names_every_check_that_ran_and_every_caveat(reissuer
     assert [c["name"] for c in attributes["checks"]] == list(CHECKS), "every check, in order"
     assert [c["name"] for c in attributes["checks"] if c["outcome"] == "passed"] == list(
         expected.checks)
-    assert {c["outcome"] for c in attributes["checks"]} == {"passed", "not-performed"}
-    assert attributes["caveats"] == [caveat.code for caveat in expected.caveats]
-    assert attributes["caveats"], "the EU PID's revocation went unchecked, and the record says so"
+    assert sorted(c["caveat"] for c in attributes["checks"] if c["outcome"] == "not-performed") \
+        == sorted(caveat.code for caveat in expected.caveats), "each caveat, on its own check"
+    assert {"name": "x5t-thumbprint", "outcome": "not-applicable"} in attributes["checks"]
+    assert "caveats" not in attributes
+    assert expected.caveats, "the EU PID's revocation went unchecked, and the record says so"
 
 
 async def test_the_evidence_names_the_format_type_issuer_chain_anchor_and_time(reissuer):
@@ -204,3 +206,17 @@ async def test_heti_itself_refuses_a_record_claiming_a_failed_check(reissuer):
         await reissuer.registry.issue(schema=reissuer.schema, attributes=attributes,
                                       issuee=reissuer.presenter.aid,
                                       rules=inbound.FOREIGN_EVIDENCE_RULES)
+
+
+def test_every_caveat_the_verifier_emits_belongs_to_exactly_one_check():
+    """The schema pins one warning code per conditional check; the mapping here must match it."""
+    from arf_interop import caveats
+    from bakobo.errors import ErrorCode
+
+    emitted = {v.code for v in vars(caveats).values() if isinstance(v, ErrorCode)}
+    assert set(inbound.CHECK_FOR_CAVEAT) == emitted
+    schema = json.loads(SCHEMA_RAW)
+    entries = schema["properties"]["a"]["oneOf"][1]["properties"]["checks"]["prefixItems"]
+    pinned = {e["properties"]["caveat"]["const"]: e["properties"]["name"]["const"]
+              for e in entries if "caveat" in e["properties"]}
+    assert pinned == inbound.CHECK_FOR_CAVEAT
