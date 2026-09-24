@@ -68,6 +68,7 @@ async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, polic
         raise errors.NAIVE_TIME(field="issued_at")
     issuer = _issuer_uri(bridge.cert)
     _demand_inside(bridge.cert, issued_at, issued_at + lifetime)
+    _demand_p256_leaf(bridge.cert)
     governance = check_governance(facet=bridge.facet, cert=bridge.cert)
     if not governance.anchored:
         raise errors.LEAF_UNANCHORED(aid=governance.aid)
@@ -128,6 +129,17 @@ def _issuer_uri(cert: x509.Certificate) -> str:
     if len(uris) != 1:
         raise errors.ISSUER_UNNAMED(count=len(uris))
     return uris[0]
+
+
+def _demand_p256_leaf(cert: x509.Certificate) -> None:
+    """Refuse a leaf that does not certify a P-256 key, before anything reads EC-only fields."""
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    key = cert.public_key()
+    if not (isinstance(key, ec.EllipticCurvePublicKey) and isinstance(key.curve, ec.SECP256R1)):
+        curve = getattr(key, "curve", None)
+        raise errors.LEAF_KEY_UNSUPPORTED(
+            found=type(key).__name__ + (f" on {curve.name}" if curve is not None else ""))
 
 
 def _demand_inside(cert: x509.Certificate, start: datetime.datetime,

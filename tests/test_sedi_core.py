@@ -443,3 +443,28 @@ async def test_the_eu_library_refuses_the_derivative_under_another_root(
     code, verdict = _ask(await _derive(graph, demo_bridge, holder), stranger)
     assert code == 1
     assert "JDK refused the chain" in verdict["error"]
+
+
+@pytest.mark.parametrize("key", [
+    lambda: __import__("cryptography.hazmat.primitives.asymmetric.ed25519",
+                       fromlist=["x"]).Ed25519PrivateKey.generate(),
+    lambda: ec.generate_private_key(ec.SECP384R1()),
+], ids=["ed25519", "p384"])
+async def test_a_leaf_whose_key_is_not_p256_is_refused_by_name(graph, demo_bridge, holder, key,
+                                                              raises_code):
+    """Copilot on #5: an Ed25519 leaf reached an EC-only attribute and escaped uncoded."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.x509.oid import NameOID
+
+    subject = key()
+    issuer = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "wrong curve")])
+    leaf = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
+            .public_key(subject.public_key()).serial_number(1)
+            .not_valid_before(_now() - HOUR).not_valid_after(_now() + 24 * HOUR)
+            .add_extension(x509.SubjectAlternativeName([x509.UniformResourceIdentifier(ISS)]),
+                           critical=False)
+            .sign(issuer, hashes.SHA256()))
+    demo_bridge.cert = leaf
+    with raises_code(errors.LEAF_KEY_UNSUPPORTED):
+        await _derive(graph, demo_bridge, holder)

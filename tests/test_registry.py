@@ -60,6 +60,7 @@ RAISED_BY = {
     "OUTLIVES_CERTIFICATE": "test_sedi_core.py",
     "HOLDER_KEY_INVALID": "test_sedi_core.py",
     "POLICY_MISSING": "test_sedi_core.py",
+    "LEAF_KEY_UNSUPPORTED": "test_sedi_core.py",
     "NO_SUCH_DISCLOSURE": "test_key_binding.py",
     "NOT_BINDABLE": "test_key_binding.py",
     "POSITIONAL_DISCLOSURE": "test_key_binding.py",

@@ -718,3 +718,12 @@ POLICY_MISSING = ErrorCode(
     hint="'Verified per policy Y' is the whole of what a proxy reissuer attests. Without Y the "
          "evidence claim says nothing.",
 )
+
+LEAF_KEY_UNSUPPORTED = ErrorCode(
+    "e.input.format.certificate.key.curve.f",
+    "The signing certificate's key is not a P-256 key, so it cannot sign this derivative.",
+    detail="The certificate certifies {found}, and a derivative is signed with ES256 over P-256.",
+    args=("found",),
+    hint="The leaf must certify the reissuer AID's P-256 key (plan D6); demo-ca issues exactly "
+         "that. EdDSA is outside the EU crypto profile the derivative targets.",
+)
