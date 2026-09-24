@@ -260,7 +260,7 @@ def verify_eaa(*, token: str, anchors, now: datetime.datetime,
     noted = tuple(c for c in (unbound, unproven, unknown, standing) if c is not None)
     ran = {"size-bound", "framing", "typ", "chain", "signature", "time-window",
            "disclosure-digests"}
-    ran |= {name for name, did in (("x5t-thumbprint", "x5t#S256" in header),
+    ran |= {name for name, did in (("x5t-thumbprint", header.get("x5t#S256") is not None),
                                    ("certificate-revocation", certificates_checked),
                                    ("issuer-binding", issuer_bound),
                                    ("key-binding", bound),

@@ -775,3 +775,13 @@ BINDING_TIME_MALFORMED = ErrorCode(
     hint="The bindkey-private schema declares these as format date-time, but heti validates "
          "without a format checker, so a malformed value can arrive here and is refused by name.",
 )
+
+NO_CREDENTIAL_TYPE = ErrorCode(
+    "e.input.format.attestation.vct.f",
+    "That credential declares no type, so there is nothing to record it as.",
+    detail="The verified credential's vct is {found}, and an SD-JWT VC's vct is a non-empty "
+           "string.",
+    args=("found",),
+    hint="SD-JWT VC makes vct required. A foreign-evidence record names the credential's type, "
+         "so one without it is refused rather than recorded with a guess.",
+)

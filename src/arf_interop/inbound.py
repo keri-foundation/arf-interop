@@ -29,23 +29,35 @@ bakobo/schema and every record points at it."""
 
 async def record_foreign_evidence(*, token: str, anchors, now: datetime.datetime, registry,
                                   schema: str, issuee: str, crl_resolver=None,
-                                  status_resolver=None, rules: str = FOREIGN_EVIDENCE_RULES):
+                                  status_resolver=None, audience: str | None = None,
+                                  nonce: str | None = None,
+                                  rules: str = FOREIGN_EVIDENCE_RULES):
     """Verify ``token`` by its own rules, then issue the evidence ACDC into ``registry``.
 
     ``anchors`` are the foreign issuer's trust anchors, which the caller chooses: for the EU
     reference issuer, the Commission's published test CA. ``crl_resolver`` and
     ``status_resolver`` are passed through, and whether they were used shows up in the record as
     checks or as caveats.
+
+    ``audience`` and ``nonce`` are what the reissuer chose for this presentation, and are passed
+    to the verifier. A presentation carrying a key-binding JWT is refused unless both are given,
+    because without them a KB-JWT made for another relying party or an earlier transaction would
+    be recorded as a fresh proof of possession (Copilot on #7).
     """
     if now.tzinfo is None:
         raise errors.NAIVE_TIME(field="now")
     verdict = verify_eaa(token=token, anchors=anchors, now=now, crl_resolver=crl_resolver,
-                         status_resolver=status_resolver)
+                         status_resolver=status_resolver, audience=audience, nonce=nonce)
+    if verdict.holder_bound and (audience is None or nonce is None):
+        raise errors.BINDING_UNDERSPECIFIED()
+    vct = verdict.claims.get("vct")
+    if not (isinstance(vct, str) and vct):
+        raise errors.NO_CREDENTIAL_TYPE(found=repr(vct))
 
     attributes = {
         "dt": now.isoformat(),
         "format": verdict.typ,
-        "credentialType": verdict.claims["vct"],
+        "credentialType": vct,
         "issuerChain": [_named(cert) for cert in verdict.chain],
         "trustAnchor": _named(verdict.anchor),
         "checks": _outcomes(verdict),

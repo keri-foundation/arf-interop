@@ -125,7 +125,19 @@ class _Spy:
         return await self.registry.issue(**kwargs)
 
 
-def _tampered_disclosure() -> str:
+def _substituted_disclosure() -> str:
+    """A well-formed disclosure whose value was changed: a claim substitution no digest vouches for."""
+    import base64
+
+    parts = _pid().split("~")
+    pad = lambda s: s + "=" * (-len(s) % 4)  # noqa: E731
+    salt, name, value = json.loads(base64.urlsafe_b64decode(pad(parts[1])))
+    forged = json.dumps([salt, name, "Mallory" if value != "Mallory" else "Eve"])
+    parts[1] = base64.urlsafe_b64encode(forged.encode()).rstrip(b"=").decode()
+    return "~".join(parts)
+
+
+def _garbled_disclosure() -> str:
     parts = _pid().split("~")
     parts[1] = parts[1][:-2] + ("AA" if parts[1][-2:] != "AA" else "AB")
     return "~".join(parts)
@@ -139,8 +151,9 @@ def _tampered_signature() -> str:
 
 @pytest.mark.parametrize("make,code", [
     (_tampered_signature, errors.BAD_SIGNATURE),
-    (_tampered_disclosure, None),
-], ids=["signature", "disclosure"])
+    (_substituted_disclosure, errors.UNVOUCHED_DISCLOSURE),
+    (_garbled_disclosure, errors.MALFORMED_DISCLOSURE),
+], ids=["signature", "substituted-disclosure", "garbled-disclosure"])
 async def test_a_tampered_pid_is_refused_and_nothing_is_issued(reissuer, make, code, raises_code):
     from bakobo.errors import BakoboError
 
@@ -148,8 +161,7 @@ async def test_a_tampered_pid_is_refused_and_nothing_is_issued(reissuer, make, c
     reissuer.registry = spy
     with pytest.raises(BakoboError) as caught:
         await _record(reissuer, token=make())
-    if code is not None:
-        assert caught.value.code == code.code
+    assert caught.value.code == code.code
     assert spy.calls == 0
 
 
@@ -220,3 +232,101 @@ def test_every_caveat_the_verifier_emits_belongs_to_exactly_one_check():
     pinned = {e["properties"]["caveat"]["const"]: e["properties"]["name"]["const"]
               for e in entries if "caveat" in e["properties"]}
     assert pinned == inbound.CHECK_FOR_CAVEAT
+
+
+# --- Copilot on #7 ---
+
+def _foreign_token(foreign_issuer, *, claims=None, header_extra=None, cnf=None):
+    from arf_interop.certs import x5c_values
+    from arf_interop.mint import sign_sd_jwt
+    from joserfc.jwk import ECKey
+
+    key = ECKey.import_key(foreign_issuer.leaf_key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption()))
+    body = {"vct": "urn:example", "iat": int(ISSUED.timestamp()),
+            "exp": int(ISSUED.timestamp()) + 3600}
+    if cnf is not None:
+        body["cnf"] = {"jwk": cnf.as_dict(private=False)}
+    body.update(claims or {})
+    header = {"x5c": x5c_values([foreign_issuer.leaf])}
+    header.update(header_extra or {})
+    return sign_sd_jwt(disclosures=(), claims=body, key=key, header=header)
+
+
+ISSUED = datetime.datetime(2026, 8, 28, 12, 0, 0, tzinfo=datetime.timezone.utc)
+SOON = ISSUED + datetime.timedelta(minutes=1)
+
+
+async def test_a_bound_presentation_is_recorded_only_for_its_own_audience_and_nonce(
+        reissuer, foreign_issuer, holder_pair, raises_code):
+    """A KB-JWT made for another relying party or transaction must not be re-recorded as fresh."""
+    from arf_interop.holder import present
+
+    jwk, _ = holder_pair
+    shown = present(token=_foreign_token(foreign_issuer, cnf=jwk), holder_key=jwk,
+                    audience="https://reissuer.test", nonce="n-fresh", issued_at=SOON)
+    record = dict(token=shown, anchors=[foreign_issuer.anchor], now=SOON)
+    attributes = _attributes(await _record(reissuer, **record, audience="https://reissuer.test",
+                                           nonce="n-fresh"))
+    assert {"name": "key-binding", "outcome": "passed"} in attributes["checks"]
+    with raises_code(errors.KEY_BINDING_MISMATCH):
+        await _record(reissuer, **record, audience="https://elsewhere.test", nonce="n-fresh")
+    with raises_code(errors.KEY_BINDING_MISMATCH):
+        await _record(reissuer, **record, audience="https://reissuer.test", nonce="n-replayed")
+
+
+@pytest.mark.parametrize("missing", ["audience", "nonce", "both"])
+async def test_a_bound_presentation_without_audience_and_nonce_is_refused(
+        reissuer, foreign_issuer, holder_pair, missing, raises_code):
+    from arf_interop.holder import present
+
+    jwk, _ = holder_pair
+    shown = present(token=_foreign_token(foreign_issuer, cnf=jwk), holder_key=jwk,
+                    audience="https://reissuer.test", nonce="n-fresh", issued_at=SOON)
+    context = {"audience": "https://reissuer.test", "nonce": "n-fresh"}
+    for name in (("audience", "nonce") if missing == "both" else (missing,)):
+        context.pop(name)
+    spy = _Spy(reissuer.registry)
+    reissuer.registry = spy
+    with raises_code(errors.BINDING_UNDERSPECIFIED):
+        await _record(reissuer, token=shown, anchors=[foreign_issuer.anchor], now=SOON, **context)
+    assert spy.calls == 0
+
+
+async def test_a_credential_without_vct_is_refused_with_a_code(reissuer, foreign_issuer,
+                                                               raises_code):
+    token = _foreign_token(foreign_issuer, claims={"vct": None})
+    with raises_code(errors.NO_CREDENTIAL_TYPE):
+        await _record(reissuer, token=token, anchors=[foreign_issuer.anchor], now=SOON)
+
+
+def _hand_signed(foreign_issuer, header: dict) -> str:
+    """An SD-JWT whose protected header is exactly ``header``, which our signer would normalize."""
+    import base64
+
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
+
+    b64 = lambda raw: base64.urlsafe_b64encode(raw).rstrip(b"=").decode()  # noqa: E731
+    payload = {"vct": "urn:example", "iat": int(ISSUED.timestamp()),
+               "exp": int(ISSUED.timestamp()) + 3600}
+    signing_input = f"{b64(json.dumps(header).encode())}.{b64(json.dumps(payload).encode())}"
+    r, s = decode_dss_signature(foreign_issuer.leaf_key.sign(signing_input.encode(),
+                                                             ec.ECDSA(hashes.SHA256())))
+    return f"{signing_input}.{b64(r.to_bytes(32, 'big') + s.to_bytes(32, 'big'))}~"
+
+
+def test_a_null_thumbprint_header_is_refused_before_any_check_is_recorded(foreign_issuer,
+                                                                           raises_code):
+    """Copilot on #7 feared x5t#S256: null would be recorded as a thumbprint check. joserfc refuses
+    a non-string registered header during signature verification, so the token never reaches a
+    verdict. Hand-signed, because a foreign issuer's header is whatever bytes it sent."""
+    from arf_interop.certs import x5c_values
+
+    token = _hand_signed(foreign_issuer, {"alg": "ES256", "typ": "dc+sd-jwt",
+                                          "x5c": x5c_values([foreign_issuer.leaf]),
+                                          "x5t#S256": None})
+    with raises_code(errors.BAD_SIGNATURE):
+        verify_eaa(token=token, anchors=[foreign_issuer.anchor], now=SOON)
