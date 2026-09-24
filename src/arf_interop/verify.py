@@ -160,6 +160,15 @@ class Verdict:
     proof was checked.
     """
 
+    chain: tuple[x509.Certificate, ...]
+    """The certificates the token carried in ``x5c``, leaf first."""
+
+    anchor: x509.Certificate
+    """The trust anchor the chain was validated against: one the caller supplied."""
+
+    typ: str
+    """The media type the protected header declared, one of :data:`CREDENTIAL_TYPES`."""
+
     checks: tuple[str, ...]
     """The checks that ran on this token, named from :data:`CHECKS` and in that order.
 
@@ -237,7 +246,7 @@ def verify_eaa(*, token: str, anchors, now: datetime.datetime,
     _demand_credential_type(header)
     chain = _chain(header)
     _check_thumbprint(header, chain[0])
-    _check_chain(chain, anchors=anchors, now=now)
+    anchor = _check_chain(chain, anchors=anchors, now=now)
     certificates_checked, standing = _check_certificates(
         chain, anchors=anchors, resolver=crl_resolver, now=now, strict=strict)
     payload = _check_signature(issuer_jwt, chain[0])
@@ -259,7 +268,8 @@ def verify_eaa(*, token: str, anchors, now: datetime.datetime,
     return Verdict(claims=claims, issuer=claims.get("iss"), certificate=chain[0],
                    certificates_checked=certificates_checked,
                    revocation_checked=checked, holder_bound=bound,
-                   issuer_bound=issuer_bound, caveats=noted,
+                   issuer_bound=issuer_bound, caveats=noted, chain=tuple(chain),
+                   anchor=anchor, typ=header["typ"],
                    checks=tuple(name for name in CHECKS if name in ran))
 
 
@@ -566,7 +576,7 @@ def _check_thumbprint(header: dict, leaf: x509.Certificate) -> None:
         raise errors.THUMBPRINT_MISMATCH()
 
 
-def _check_chain(chain, *, anchors, now: datetime.datetime) -> None:
+def _check_chain(chain, *, anchors, now: datetime.datetime) -> x509.Certificate:
     """Walk the chain to a trusted anchor, checking each link and each validity window.
 
     Checks that each certificate was signed by the next, that whoever did the signing was entitled
@@ -604,6 +614,9 @@ def _check_chain(chain, *, anchors, now: datetime.datetime) -> None:
         _demand_within_path_length(issuer, below=depth)
         _demand_names_permitted(issuer, signed=lower)
         _check_issued_by(lower, issuer)
+    # The last link's issuer is the anchor: the trusted certificate the top of the chain names,
+    # which is the chain's own last element when x5c carries the anchor.
+    return issuer
 
 
 def _demand_within_path_length(issuer: x509.Certificate, *, below: int) -> None:

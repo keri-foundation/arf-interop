@@ -74,3 +74,32 @@ def test_a_bound_presentation_with_a_thumbprint_runs_those_checks(foreign_issuer
                          audience="https://rp.test", nonce="n-0S6_WzA2Mj")
     assert "x5t-thumbprint" in verdict.checks and "key-binding" in verdict.checks
     assert "issuer-binding" not in verdict.checks, "this fixture's leaf carries no SAN"
+
+
+def test_the_verdict_names_what_it_trusted():
+    """The chain as carried, the anchor it ended in, and the declared type, for a caller to record."""
+    verdict = verify_eaa(token=_pid(), anchors=[_eu_ca()], now=WHEN)
+    assert verdict.chain[0] == verdict.certificate
+    assert verdict.anchor == _eu_ca()
+    assert verdict.typ == "dc+sd-jwt"
+
+
+def test_an_anchor_carried_in_the_chain_is_the_anchor(foreign_issuer):
+    """x5c may include the anchor itself; it is then both the chain's end and the anchor."""
+    from arf_interop.certs import x5c_values, x5t_s256
+    from arf_interop.mint import sign_sd_jwt
+    from cryptography.hazmat.primitives import serialization
+    from joserfc.jwk import ECKey
+
+    key = ECKey.import_key(foreign_issuer.leaf_key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption()))
+    issued = datetime.datetime(2026, 8, 28, 12, 0, 0, tzinfo=datetime.timezone.utc)
+    token = sign_sd_jwt(
+        disclosures=(), key=key,
+        claims={"vct": "urn:example", "iat": int(issued.timestamp()),
+                "exp": int(issued.timestamp()) + 60},
+        header={"x5c": x5c_values([foreign_issuer.leaf, foreign_issuer.anchor]),
+                "x5t#S256": x5t_s256(foreign_issuer.leaf)})
+    verdict = verify_eaa(token=token, anchors=[foreign_issuer.anchor], now=issued)
+    assert verdict.anchor == foreign_issuer.anchor == verdict.chain[-1]
