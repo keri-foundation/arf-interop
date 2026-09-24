@@ -528,7 +528,9 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         ran on this token, built in verify_eaa from the same calls and return values that decide
         the verdict. The conditional ones, thumbprint, certificate revocation, issuer binding, key
         binding and status list, appear only when they actually ran. The evidence ACDC copies that
-        tuple, its caveats and the chain's certificate digests, and nothing else from the token: no
+        tuple, as the whole vocabulary with each check marked passed or not-performed (bakobo/schema
+        @vho4mibp, after Copilot on schema#12), its caveats and the chain's certificate digests, and
+        nothing else from the token: no
         claim value and no token digest (bakobo/schema @vho4mibp). A refused credential yields no
         ACDC, because the verifier's refusal propagates before anything is issued, as the
         outbound pipeline does. Tradeoff: the check names become a vocabulary shared with a schema
