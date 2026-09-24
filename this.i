@@ -506,5 +506,13 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         heti's ACDC_REVOKED is re-raised under a binding-specific code. Two credentials are verified in
         one call, and a caller told only "revoked" could not tell whether the Core or the binding was
         withdrawn, which are different problems with different remedies.
+        THE REISSUER'S CLOCK DATES THE DERIVATIVE, read once (Codex on #6). The binding is
+        self-issued, so every time it carries, dt, validFrom and its registry event's dt alike, is
+        the holder's to choose. The caller no longer supplies issued_at either: derive_sedi_core
+        reads its clock once, after both credentials are verified and immediately before signing,
+        rounds that reading up to the whole second a JWT can encode, and uses those exact encoded
+        values for every window comparison. Each start it is compared with is rounded up too. So a
+        slow verification cannot sign an iat that is already stale, and no fractional comparison
+        can admit a whole-second value that falls outside the window.
         Tradeoff: the SMAID-versus-copy question stays where D5 put it. The binding's AID is whatever
         the Core names in a.i, and this code does not decide which kind of AID that is.
