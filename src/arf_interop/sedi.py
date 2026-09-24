@@ -89,9 +89,12 @@ async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, polic
                                    accepted=", ".join(CORE_SCHEMAS))
 
     section = serdering.SerderACDC(raw=strip_genus(acdc)).sad.get("a")
+    # The Core's own shape first: a withheld attribute section has no issuee to bind to, and
+    # judging the binding against nothing would report the wrong obstacle.
+    if not isinstance(section, dict):
+        raise errors.COMPACT_ATTRIBUTES()
     holder_key = await _verified_binding(bridge.lockbox, bindkey=bindkey, tel=bindkey_tel,
-                                         holder=section.get("i") if isinstance(section, dict)
-                                         else None,
+                                         holder=section.get("i"),
                                          start=issued_at, end=issued_at + lifetime,
                                          recency=recency)
     evidence = {
@@ -171,14 +174,18 @@ async def _verified_binding(lockbox, *, bindkey: bytes, tel, holder, start, end,
     from bakobo.errors import BakoboError
     from heti.anchored.produce import errors as heti_errors
 
-    serder = serdering.SerderACDC(raw=strip_genus(bindkey))
+    # Verified before it is parsed, so malformed input meets heti's coded refusal rather than a
+    # parser exception.
     try:
         verdict = await lockbox.verify_acdc(acdc=bindkey, tel=tel, recency=recency)
     except BakoboError as refusal:
-        # Two credentials are verified in one derivation; say which one was revoked.
+        # Two credentials are verified in one derivation; say which one was revoked. heti has
+        # parsed it by now, so the SAID can be read back.
         if refusal.code == heti_errors.ACDC_REVOKED.code:
-            raise errors.BINDING_REVOKED(said=serder.said, state="revoked") from None
+            said = serdering.SerderACDC(raw=strip_genus(bindkey)).said
+            raise errors.BINDING_REVOKED(said=said, state="revoked") from None
         raise
+    serder = serdering.SerderACDC(raw=strip_genus(bindkey))
     if verdict.schema != BINDKEY_SCHEMA:
         raise errors.NOT_A_BINDING(said=verdict.said, schema=verdict.schema,
                                    expected=BINDKEY_SCHEMA)
@@ -186,6 +193,10 @@ async def _verified_binding(lockbox, *, bindkey: bytes, tel, holder, start, end,
 
     sad = serder.sad
     attributes = sad["a"]
+    # The schema permits a compact attribute section and heti verifies one, but a withheld section
+    # declares no key, so there is nothing to bind.
+    if not isinstance(attributes, dict):
+        raise errors.COMPACT_ATTRIBUTES()
     if not (sad["i"] == attributes.get("i") == holder):
         raise errors.BINDING_AID_MISMATCH(issuer=sad["i"], issuee=attributes.get("i"),
                                           holder=holder)

@@ -607,3 +607,37 @@ async def test_a_leaf_whose_key_is_not_p256_is_refused_by_name(graph, demo_bridg
     demo_bridge.cert = leaf
     with raises_code(errors.LEAF_KEY_UNSUPPORTED):
         await _derive(graph, demo_bridge, holder)
+
+
+# --- ordering and shape (Copilot on #6) ---
+
+def _compacted(issuance):
+    """The same credential with its attribute section compacted to its SAID, as a holder may send it."""
+    from keri.core import serdering
+
+    from arf_interop.pipeline import strip_genus
+
+    sad = dict(serdering.SerderACDC(raw=strip_genus(issuance.acdc)).sad)
+    sad["a"] = sad["a"]["d"]
+    return serdering.SerderACDC(sad=sad, makify=True).raw
+
+
+async def test_a_compacted_core_is_refused_before_the_binding_is_judged(graph, demo_bridge,
+                                                                        holder, raises_code):
+    """A withheld attribute section is COMPACT_ATTRIBUTES, not a binding mismatch against None."""
+    with raises_code(errors.COMPACT_ATTRIBUTES):
+        await _derive(graph, demo_bridge, holder, acdc=_compacted(graph.core))
+
+
+async def test_a_malformed_binding_is_refused_by_heti_with_a_code(graph, demo_bridge, holder):
+    """The binding is verified before it is parsed, so garbage meets heti's coded refusal."""
+    from bakobo.errors import BakoboError
+
+    with pytest.raises(BakoboError):
+        await _derive(graph, demo_bridge, holder, bindkey=b"not an acdc at all")
+
+
+async def test_a_compacted_binding_is_refused_by_name(graph, demo_bridge, holder, raises_code):
+    """The schema permits a compact a-section, and heti verifies one; there is no key to bind."""
+    with raises_code(errors.COMPACT_ATTRIBUTES):
+        await _derive(graph, demo_bridge, holder, bindkey=_compacted(holder))
