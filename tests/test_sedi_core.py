@@ -870,3 +870,34 @@ async def test_an_unparseable_binding_time_is_refused_with_a_code(graph, demo_br
     binding = await graph.issue_binding(valid_until="the day after tomorrow")
     with raises_code(errors.BINDING_TIME_MALFORMED):
         await _derive(graph, demo_bridge, binding)
+
+
+@pytest.mark.parametrize("text", ["2026-09-24T10:00:00+24:00", "0001-01-01T00:00:00+01:00"],
+                         ids=["offset-out-of-range", "overflows-utc"])
+async def test_a_time_that_parses_but_cannot_be_placed_is_refused(graph, demo_bridge, text,
+                                                                  raises_code):
+    """Codex on #6: these escaped as ValueError from utcoffset and OverflowError from astimezone."""
+    binding = await graph.issue_binding(valid_until=text)
+    with raises_code(errors.BINDING_TIME_MALFORMED):
+        await _derive(graph, demo_bridge, binding)
+
+
+class _Evasive(datetime.tzinfo):
+    """A tzinfo that is present and still declines to say its offset."""
+
+    def utcoffset(self, moment):
+        return None
+
+    def dst(self, moment):
+        return None
+
+    def tzname(self, moment):
+        return "evasive"
+
+
+async def test_a_clock_whose_zone_gives_no_offset_is_refused(graph, demo_bridge, holder,
+                                                             raises_code):
+    reading = datetime.datetime(2026, 10, 1, 12, 0, tzinfo=_Evasive())
+    assert reading.tzinfo is not None and reading.utcoffset() is None
+    with raises_code(errors.NAIVE_TIME):
+        await _derive(graph, demo_bridge, holder, clock=lambda: reading)

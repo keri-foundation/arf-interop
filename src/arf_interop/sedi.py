@@ -104,7 +104,7 @@ async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, polic
     # then is it rounded up to the whole-second iat, and iat and exp, the values encoded, are
     # compared with the ends (@owfbhhwv, Codex on #6).
     now = (clock or _system_now)()
-    if now.tzinfo is None:
+    if now.tzinfo is None or now.utcoffset() is None:
         raise errors.NAIVE_TIME(field="clock")
     now = now.astimezone(datetime.UTC)
     start = ceil_second(now)
@@ -277,11 +277,14 @@ def _instant(text: str, field: str) -> datetime.datetime:
     """
     try:
         moment = datetime.datetime.fromisoformat(text)
-    except (TypeError, ValueError):
+        offset = moment.utcoffset()
+        if offset is None:
+            raise errors.NAIVE_TIME(field=field)
+        # Parsing is not placing: an offset outside +/-24h fails in utcoffset on some builds, and
+        # a time near year 1 or 9999 overflows on the way to UTC. Both are refused by name.
+        return moment.astimezone(datetime.UTC)
+    except (TypeError, ValueError, OverflowError):
         raise errors.BINDING_TIME_MALFORMED(field=field, text=text) from None
-    if moment.tzinfo is None or moment.utcoffset() is None:
-        raise errors.NAIVE_TIME(field=field)
-    return moment.astimezone(datetime.UTC)
 
 
 def bound_key(attributes: dict):
