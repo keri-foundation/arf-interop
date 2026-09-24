@@ -18,6 +18,7 @@ from .eaa import mint_eaa
 from .governance import check_governance
 from .keri_signer import KeriSigner
 from .pipeline import RECENCY, _salt, strip_genus
+from .verify import LEEWAY
 from .disclosures import Disclosure
 
 CORE_SCHEMAS = {
@@ -56,7 +57,7 @@ async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, polic
                            bindkey: bytes, bindkey_tel: bytes | None,
                            issued_at: datetime.datetime,
                            lifetime: datetime.timedelta, vct: str = VCT,
-                           recency: float = RECENCY) -> str:
+                           recency: float = RECENCY, clock=None) -> str:
     """Verify a SEDI Core with its far nodes, then mint a derivative under the bridge's leaf.
 
     ``far`` is what ``verify_acdc`` takes: ``(acdc, tel)`` pairs for the credentials Core's edges
@@ -76,6 +77,12 @@ async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, polic
         raise errors.POLICY_MISSING()
     if issued_at.tzinfo is None:
         raise errors.NAIVE_TIME(field="issued_at")
+    # The reissuer's clock is authoritative: every time the holder's binding carries is the
+    # holder's to choose, so none of them may let a derivative claim an earlier time than now.
+    now = (clock or _system_now)()
+    if issued_at < now - LEEWAY:
+        raise errors.BACKDATED_DERIVATIVE(issued_at=issued_at.isoformat(), now=now.isoformat(),
+                                          leeway=LEEWAY)
     issuer = _issuer_uri(bridge.cert)
     _demand_inside(bridge.cert, issued_at, issued_at + lifetime)
     _demand_p256_leaf(bridge.cert)
@@ -203,7 +210,7 @@ async def _verified_binding(lockbox, *, bindkey: bytes, tel, holder, start, end,
     # validFrom when stated; otherwise the issuance recorded in the registry event heti verified,
     # not the credential's own dt, which is only the holder's word (Copilot on #6).
     valid_from = (_instant(attributes["validFrom"]) if "validFrom" in attributes
-                  else _issued_in_registry(tel, verdict.head_said))
+                  else ceil_second(registry_issuance(tel, verdict.head_said)))
     valid_until = _instant(attributes["validUntil"])
     if start < valid_from or end > valid_until:
         raise errors.BINDING_OUT_OF_WINDOW(start=start.isoformat(), end=end.isoformat(),
@@ -212,21 +219,34 @@ async def _verified_binding(lockbox, *, bindkey: bytes, tel, holder, start, end,
     return bound_key(attributes)
 
 
-def _issued_in_registry(tel: bytes, head_said: str) -> datetime.datetime:
-    """The dt of the registry event heti accepted as this binding's live head, to the second.
+def registry_issuance(tel: bytes, head_said: str | None = None) -> datetime.datetime:
+    """The dt of a registry event: the one heti accepted as the live head, or else the last.
 
-    KERI key events carry no time, so this is the most authoritative time there is: still set by
-    the issuer, but inside a registry event whose SAID heti verified against the issuer's KEL. It
-    is floored to the whole second because a JWT's times are whole seconds, and a derivation in
-    the same second as the issuance would otherwise fall before it.
+    KERI key events carry no time, so this is the most authoritative time the binding has. It is
+    still set by the holder, who issued the binding to itself, which is why the reissuer's own
+    clock bounds the derivative from below as well (Codex on #6).
     """
     stream = strip_genus(tel)
-    events, position = {}, 0
+    events, position, last = {}, 0, None
     while (start := stream.find(b'{"v":"ACDC', position)) >= 0:
         event = serdering.SerderACDC(raw=stream[start:])
-        events[event.said] = event.sad
+        events[event.said] = last = event.sad
         position = start + event.size
-    return _instant(events[head_said]["dt"]).replace(microsecond=0)
+    return _instant((events[head_said] if head_said else last)["dt"])
+
+
+def ceil_second(moment: datetime.datetime) -> datetime.datetime:
+    """``moment`` rounded up to the whole second.
+
+    A JWT's times are whole seconds. Rounding the start of a window down would open it up to a
+    second before the event it starts at, so it rounds up and only ever narrows (Codex on #6).
+    """
+    whole = moment.replace(microsecond=0)
+    return whole if whole == moment else whole + datetime.timedelta(seconds=1)
+
+
+def _system_now() -> datetime.datetime:
+    return datetime.datetime.now(datetime.UTC)
 
 
 def demand_live_binding(verdict) -> None:

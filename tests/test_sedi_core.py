@@ -161,7 +161,9 @@ async def graph(lockbox):
 
 
 def _now() -> datetime.datetime:
-    return datetime.datetime.now(datetime.UTC).replace(microsecond=0)
+    """Now, rounded up to the second, as a reissuer dates a derivative: a binding issued earlier in
+    the same second starts at the next whole second (Codex on #6), and flooring would precede it."""
+    return sedi.ceil_second(datetime.datetime.now(datetime.UTC))
 
 
 class DemoBridge:
@@ -387,12 +389,15 @@ async def test_a_token_may_not_outlive_its_leaf(graph, lockbox, raises_code):
     ends = bridge.cert.not_valid_after_utc
     holder = await graph.issue_binding(valid_from=bridge.cert.not_valid_before_utc - 2 * HOUR,
                                        valid_until=ends + HOUR)
-    await _derive(graph, bridge, holder, issued_at=ends - HOUR, lifetime=HOUR)
+    at = lambda moment: (lambda: moment)  # noqa: E731 -- the reissuer's clock, as the row needs it
+    await _derive(graph, bridge, holder, issued_at=ends - HOUR, lifetime=HOUR,
+                  clock=at(ends - HOUR))
     with raises_code(errors.OUTLIVES_CERTIFICATE):
-        await _derive(graph, bridge, holder, issued_at=ends - HOUR, lifetime=2 * HOUR)
+        await _derive(graph, bridge, holder, issued_at=ends - HOUR, lifetime=2 * HOUR,
+                      clock=at(ends - HOUR))
+    early = bridge.cert.not_valid_before_utc - HOUR
     with raises_code(errors.OUTLIVES_CERTIFICATE):
-        await _derive(graph, bridge, holder,
-                      issued_at=bridge.cert.not_valid_before_utc - HOUR, lifetime=HOUR)
+        await _derive(graph, bridge, holder, issued_at=early, lifetime=HOUR, clock=at(early))
 
 
 # --- what the caller hands in ---
@@ -567,8 +572,9 @@ async def test_the_eu_library_accepts_the_derivative_under_the_demo_root(
 @needs_harness
 async def test_the_eu_library_refuses_the_derivative_after_it_expires(graph, demo_bridge):
     back_dated = await graph.issue_binding(valid_from=_now() - 3 * HOUR)
-    token = await _derive(graph, demo_bridge, back_dated, issued_at=_now() - 2 * HOUR,
-                          lifetime=HOUR)
+    then = _now() - 2 * HOUR
+    token = await _derive(graph, demo_bridge, back_dated, issued_at=then, lifetime=HOUR,
+                          clock=lambda: then)
     code, verdict = _ask(token, demo_bridge.root)
     assert code == 1
     assert "Expired" in verdict["error"]
@@ -650,5 +656,52 @@ async def test_without_valid_from_the_window_starts_at_the_verified_issuance(gra
     now = _now()
     backdated = await graph.issue_binding(declared=now - 3 * HOUR)
     with raises_code(errors.BINDING_OUT_OF_WINDOW):
-        await _derive(graph, demo_bridge, backdated, issued_at=now - HOUR)
-    await _derive(graph, demo_bridge, backdated, issued_at=_now())
+        await _derive(graph, demo_bridge, backdated, issued_at=now - HOUR, clock=lambda: now - HOUR)
+    await _derive(graph, demo_bridge, backdated, issued_at=_now() + datetime.timedelta(seconds=1))
+
+
+# --- the reissuer's clock is authoritative (Codex on #6) ---
+
+async def test_a_derivative_may_not_claim_an_earlier_time_than_the_reissuers_clock(
+        graph, demo_bridge, raises_code):
+    """The binding is self-issued, so its registry dt is the holder's choice. Whatever it says,
+    a derivative is never dated before the reissuer's own now, less the clock-skew leeway."""
+    from arf_interop.verify import LEEWAY
+
+    now = _now()
+    backdated = await graph.issue_binding(declared=now - 3 * HOUR, valid_from=now - 3 * HOUR)
+    with raises_code(errors.BACKDATED_DERIVATIVE):
+        await _derive(graph, demo_bridge, backdated, issued_at=now - HOUR, clock=lambda: now)
+    with raises_code(errors.BACKDATED_DERIVATIVE):
+        await _derive(graph, demo_bridge, backdated,
+                      issued_at=now - LEEWAY - datetime.timedelta(seconds=1), clock=lambda: now)
+    await _derive(graph, demo_bridge, backdated, issued_at=now - LEEWAY, clock=lambda: now)
+
+
+async def test_the_default_clock_is_the_system_clock(graph, demo_bridge, holder, raises_code):
+    with raises_code(errors.BACKDATED_DERIVATIVE):
+        await _derive(graph, demo_bridge, holder, issued_at=_now() - HOUR)
+
+
+def test_the_registry_time_is_rounded_up_to_the_second():
+    """Codex on #6: flooring opened the window up to a second before the issuance."""
+    whole = datetime.datetime(2026, 9, 24, 12, 0, 0, tzinfo=datetime.UTC)
+    assert sedi.ceil_second(whole) == whole
+    assert sedi.ceil_second(whole + datetime.timedelta(microseconds=1)) == whole + \
+        datetime.timedelta(seconds=1)
+    assert sedi.ceil_second(whole + datetime.timedelta(microseconds=999_999)) == whole + \
+        datetime.timedelta(seconds=1)
+
+
+async def test_a_derivative_in_the_issuance_second_but_before_it_is_refused(graph, demo_bridge,
+                                                                            raises_code):
+    """The sub-second boundary, end to end: the whole second before the rounded-up issuance fails."""
+    binding = await graph.issue_binding()
+    issued = sedi.registry_issuance(binding.chain)
+    if issued.microsecond == 0:
+        pytest.skip("heti issued on a whole second, so there is no sub-second boundary to test")
+    floor = issued.replace(microsecond=0)
+    with raises_code(errors.BINDING_OUT_OF_WINDOW):
+        await _derive(graph, demo_bridge, binding, issued_at=floor, clock=lambda: floor)
+    await _derive(graph, demo_bridge, binding, issued_at=sedi.ceil_second(issued),
+                  clock=lambda: floor)

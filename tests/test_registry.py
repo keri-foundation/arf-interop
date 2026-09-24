@@ -65,6 +65,7 @@ RAISED_BY = {
     "BINDING_AID_MISMATCH": "test_sedi_core.py",
     "BINDING_REVOKED": "test_sedi_core.py",
     "BINDING_OUT_OF_WINDOW": "test_sedi_core.py",
+    "BACKDATED_DERIVATIVE": "test_sedi_core.py",
     "NO_SUCH_DISCLOSURE": "test_key_binding.py",
     "NOT_BINDABLE": "test_key_binding.py",
     "POSITIONAL_DISCLOSURE": "test_key_binding.py",
