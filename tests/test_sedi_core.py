@@ -369,7 +369,9 @@ async def test_holder_key_is_required_public_and_p256(graph, demo_bridge, raises
 
 
 async def test_policy_is_required(graph, demo_bridge, holder, raises_code):
-    for bad in ("", None):
+    """Copilot on #5: only falsy values were refused, so True, 1 or a mapping was signed into
+    evidence.policy. A policy is a non-empty string."""
+    for bad in ("", None, True, 1, {"id": "x"}, ["x"], b"policy"):
         with raises_code(errors.POLICY_MISSING):
             await _derive(graph, demo_bridge, holder, policy=bad)
 

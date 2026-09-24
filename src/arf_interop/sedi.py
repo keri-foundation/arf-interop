@@ -62,7 +62,9 @@ async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, polic
     current key and be anchored in its KEL. The token's ``iss`` is read from that leaf.
     """
     _demand_holder_key(holder_key)
-    if not policy:
+    # A non-empty string, not merely truthy: True, 1 or a mapping would be signed into the
+    # evidence claim as though it named a policy.
+    if not (isinstance(policy, str) and policy):
         raise errors.POLICY_MISSING()
     if issued_at.tzinfo is None:
         raise errors.NAIVE_TIME(field="issued_at")
