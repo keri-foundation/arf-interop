@@ -48,7 +48,7 @@ VCT = "https://trust.bakobo.com/demo/vct/sedi-core-derived"
 EVIDENCE_TYPE = "keri-acdc-verification"
 
 
-BINDKEY_SCHEMA = "EEvByHMKmDG_pEaVLlvt40t5U76g0V5u3jqke7mVTYS4"
+BINDKEY_SCHEMA = "EEOlXEm4qnRfnZMEOmK9dI-ZzPWpGzq4zSr8V_Lbg9uA"
 """bakobo/schema bindkey-private 1.0.0: the holder's private P-256 key for derivation."""
 
 
