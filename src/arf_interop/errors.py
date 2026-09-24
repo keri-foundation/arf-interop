@@ -766,3 +766,12 @@ BINDING_OUT_OF_WINDOW = ErrorCode(
     hint="A derivative must not outlive the key binding it carries, or its cnf would name a key "
          "the holder no longer vouches for.",
 )
+
+BINDING_TIME_MALFORMED = ErrorCode(
+    "e.input.format.binding.time.f",
+    "A time in the holder binding is not an RFC 3339 date-time.",
+    detail="The binding's {field} is {text!r}, which does not parse as a date-time.",
+    args=("field", "text"),
+    hint="The bindkey-private schema declares these as format date-time, but heti validates "
+         "without a format checker, so a malformed value can arrive here and is refused by name.",
+)

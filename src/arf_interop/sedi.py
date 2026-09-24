@@ -223,9 +223,9 @@ async def _verified_binding(lockbox, *, bindkey: bytes, tel, holder, recency):
                                           holder=holder)
     # validFrom when stated; otherwise the issuance recorded in the registry event heti verified,
     # not the credential's own dt, which is only the holder's word (Copilot on #6).
-    valid_from = (_instant(attributes["validFrom"]) if "validFrom" in attributes
+    valid_from = (_instant(attributes["validFrom"], "validFrom") if "validFrom" in attributes
                   else registry_issuance(tel, verdict.head_said))
-    valid_until = _instant(attributes["validUntil"])
+    valid_until = _instant(attributes["validUntil"], "validUntil")
     return bound_key(attributes), valid_from, valid_until
 
 
@@ -242,7 +242,7 @@ def registry_issuance(tel: bytes, head_said: str | None = None) -> datetime.date
         event = serdering.SerderACDC(raw=stream[start:])
         events[event.said] = last = event.sad
         position = start + event.size
-    return _instant((events[head_said] if head_said else last)["dt"])
+    return _instant((events[head_said] if head_said else last)["dt"], "registry dt")
 
 
 def ceil_second(moment: datetime.datetime) -> datetime.datetime:
@@ -267,9 +267,21 @@ def demand_live_binding(verdict) -> None:
         raise errors.BINDING_REVOKED(said=verdict.said, state=verdict.state)
 
 
-def _instant(text: str) -> datetime.datetime:
-    """An RFC 3339 time as an instant in UTC, so every comparison is in one zone."""
-    return datetime.datetime.fromisoformat(text).astimezone(datetime.UTC)
+def _instant(text: str, field: str) -> datetime.datetime:
+    """An RFC 3339 time as an instant in UTC, so every comparison is in one zone.
+
+    A time with no offset is refused, never read as local time: astimezone would take the server's
+    zone, and a binding would open or close hours away from where its holder put it (Codex on #6).
+    heti validates without a format checker, so neither this nor a malformed value can be assumed
+    away upstream.
+    """
+    try:
+        moment = datetime.datetime.fromisoformat(text)
+    except (TypeError, ValueError):
+        raise errors.BINDING_TIME_MALFORMED(field=field, text=text) from None
+    if moment.tzinfo is None or moment.utcoffset() is None:
+        raise errors.NAIVE_TIME(field=field)
+    return moment.astimezone(datetime.UTC)
 
 
 def bound_key(attributes: dict):

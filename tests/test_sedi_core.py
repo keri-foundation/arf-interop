@@ -139,7 +139,8 @@ class Graph:
         attributes = {
             "dt": (declared or now).isoformat(), "purpose": "holderBindingForDerivation",
             "pubkey": jwk, "keyFormat": "jwk",
-            "validUntil": (valid_until or now + datetime.timedelta(days=1)).isoformat(),
+            "validUntil": (valid_until if isinstance(valid_until, str)
+                           else (valid_until or now + datetime.timedelta(days=1)).isoformat()),
         }
         if valid_from is not None:
             attributes["validFrom"] = valid_from.isoformat()
@@ -835,3 +836,37 @@ async def test_signing_before_an_exact_valid_from_is_refused(graph, demo_bridge,
                       clock=lambda: whole + datetime.timedelta(milliseconds=200))
     await _derive(graph, demo_bridge, binding,
                   clock=lambda: whole + datetime.timedelta(milliseconds=500))
+
+
+# --- a binding time without an offset is refused, never read as server-local (Codex on #6) ---
+
+@pytest.fixture
+def east_of_utc(monkeypatch):
+    """Run in a zone that is not UTC, so reading a naive time as local would visibly shift it."""
+    import time
+
+    monkeypatch.setenv("TZ", "Europe/Athens")
+    time.tzset()
+    assert datetime.datetime(2026, 9, 24, 10, 0).astimezone().utcoffset() != datetime.timedelta(0)
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+@pytest.mark.parametrize("field", ["valid_from", "valid_until"])
+async def test_an_offsetless_binding_time_is_refused(graph, demo_bridge, east_of_utc, field,
+                                                     raises_code):
+    """heti validates without a format checker, so an offsetless date-time reaches us. Read as
+    local time on a UTC+3 box it would move the window three hours."""
+    now = datetime.datetime.now(datetime.UTC)
+    times = {"valid_from": now - HOUR, "valid_until": now + 3 * HOUR}
+    times[field] = times[field].replace(tzinfo=None)
+    binding = await graph.issue_binding(**times)
+    with raises_code(errors.NAIVE_TIME):
+        await _derive(graph, demo_bridge, binding)
+
+
+async def test_an_unparseable_binding_time_is_refused_with_a_code(graph, demo_bridge, raises_code):
+    binding = await graph.issue_binding(valid_until="the day after tomorrow")
+    with raises_code(errors.BINDING_TIME_MALFORMED):
+        await _derive(graph, demo_bridge, binding)
