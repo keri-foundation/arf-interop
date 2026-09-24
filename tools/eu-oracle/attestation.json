@@ -1,7 +1,7 @@
 {
-  "passed_at": "2026-09-24T16:09:35Z",
+  "passed_at": "2026-09-24T16:19:30Z",
   "library": "eu.europa.ec.eudi:eudi-lib-jvm-sdjwt-kt:0.20.1",
-  "commit": "44bee49c3eecd8d5ae61b4da49efd98abb4cb227",
+  "commit": "1781bffa3da30a47fcccf323904599fda84ea36f",
   "checks": [
     "eu-library:framing",
     "eu-library:typ-dc+sd-jwt",
