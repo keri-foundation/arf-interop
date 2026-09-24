@@ -34,6 +34,8 @@ from arf_interop.verify import verify_eaa
 VECTORS = pathlib.Path(__file__).parent / "vectors"
 CORE_0_1 = (VECTORS / "sedi-core-0.1.0.schema.json").read_bytes()
 CORE_0_2 = (VECTORS / "sedi-core-0.2.0.schema.json").read_bytes()
+BINDKEY_RAW = (VECTORS / "bindkey-private.schema.json").read_bytes()
+BINDKEY_RULES = json.loads((VECTORS / "bindkey-private.rules.json").read_text())
 ISS = "https://trust.bakobo.com/demo/reissuer"
 POLICY = "https://trust.bakobo.com/demo/policy/sedi-core-derivation"
 HOUR = datetime.timedelta(hours=1)
@@ -122,6 +124,37 @@ class Graph:
     def far(self):
         return [(self.agent.acdc, self.agent.chain)]
 
+    def agent_as_binding(self):
+        """An edge-free credential under another schema, handed in where a binding belongs."""
+        return Binding(acdc=self.agent.acdc, chain=self.agent.chain, jwk=None, registry=None)
+
+    async def issue_binding(self, issuer=None, *, issuee=None, jwk=None, valid_from=None,
+                            valid_until=None, declared=None):
+        """A bindkey-private: the holder declares, to itself, a P-256 key for derivation."""
+        issuer = issuer or self.guy
+        if jwk is None:
+            public = ECKey.import_key(ec.generate_private_key(ec.SECP256R1()).public_key())
+            jwk = {k: public.as_dict(private=False)[k] for k in ("kty", "crv", "x", "y")}
+        now = _now()
+        attributes = {
+            "dt": (declared or now).isoformat(), "purpose": "holderBindingForDerivation",
+            "pubkey": jwk, "keyFormat": "jwk",
+            "validUntil": (valid_until if isinstance(valid_until, str)
+                           else (valid_until or now + datetime.timedelta(days=1)).isoformat()),
+        }
+        if valid_from is not None:
+            attributes["validFrom"] = valid_from.isoformat()
+        registry = await issuer.create_registry()
+        issuance = await registry.issue(schema=self.lockbox.learn_schema(raw=BINDKEY_RAW),
+                                        attributes=attributes,
+                                        issuee=(issuee or issuer).aid, rules=BINDKEY_RULES)
+        return Binding(acdc=issuance.acdc, chain=issuance.chain, jwk=jwk, registry=registry)
+
+
+class Binding:
+    def __init__(self, *, acdc, chain, jwk, registry):
+        self.acdc, self.chain, self.jwk, self.registry = acdc, chain, jwk, registry
+
 
 @pytest.fixture
 async def graph(lockbox):
@@ -129,7 +162,9 @@ async def graph(lockbox):
 
 
 def _now() -> datetime.datetime:
-    return datetime.datetime.now(datetime.UTC).replace(microsecond=0)
+    """Now, rounded up to the second, as a reissuer dates a derivative: a binding issued earlier in
+    the same second starts at the next whole second (Codex on #6), and flooring would precede it."""
+    return sedi.ceil_second(datetime.datetime.now(datetime.UTC))
 
 
 class DemoBridge:
@@ -172,14 +207,18 @@ async def demo_bridge(lockbox):
 
 
 @pytest.fixture
-def holder():
-    return ECKey.import_key(ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
-        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo))
+async def holder(graph):
+    """Guy's private bindkey: the P-256 key the derivative's cnf is bound to (this.i @owfbhhwv)."""
+    return await graph.issue_binding()
 
 
 async def _derive(graph, bridge, holder, **overrides):
+    """Derive, with ``issued_at=`` meaning "the reissuer's clock reads this" (@owfbhhwv)."""
+    if "issued_at" in overrides:
+        moment = overrides.pop("issued_at")
+        overrides.setdefault("clock", lambda: moment)
     arguments = dict(acdc=graph.core.acdc, tel=graph.core.chain, far=graph.far, bridge=bridge,
-                     policy=POLICY, holder_key=holder, issued_at=_now(), lifetime=HOUR)
+                     policy=POLICY, bindkey=holder.acdc, bindkey_tel=holder.chain, lifetime=HOUR)
     arguments.update(overrides)
     return await sedi.derive_sedi_core(**arguments)
 
@@ -230,9 +269,10 @@ async def test_evidence_names_the_core_its_schema_the_walked_agent_and_the_polic
     assert "source_said" not in payload
 
 
-async def test_cnf_is_the_supplied_holder_key_and_there_is_no_sub(graph, demo_bridge, holder):
+async def test_cnf_is_the_key_the_binding_declares_and_there_is_no_sub(graph, demo_bridge,
+                                                                        holder):
     _, payload = _parts(await _derive(graph, demo_bridge, holder))
-    assert payload["cnf"] == {"jwk": holder.as_dict(private=False)}
+    assert payload["cnf"] == {"jwk": holder.jwk}
     assert "sub" not in payload
 
 
@@ -264,11 +304,11 @@ def test_only_the_compact_capable_core_is_accepted():
     assert json.loads(CORE_0_1)["$id"] not in sedi.CORE_SCHEMAS
 
 
-async def test_a_compacted_block_is_withheld(lockbox, demo_bridge, holder):
+async def test_a_compacted_block_is_withheld(lockbox, demo_bridge):
     blocks = {k: _block(v) for k, v in GUY.items()}
     blocks["birthDate"] = blocks["birthDate"]["d"]
     graph = await Graph.issue(lockbox, attributes=blocks)
-    token = await _derive(graph, demo_bridge, holder)
+    token = await _derive(graph, demo_bridge, await graph.issue_binding())
     verdict = verify_eaa(token=token, anchors=[demo_bridge.root], now=_now())
     assert "birthdate" not in verdict.claims
     assert verdict.claims["family_name"] == "Example"
@@ -308,8 +348,8 @@ async def test_a_credential_that_is_not_core_is_refused(lockbox, demo_bridge, ho
                                  attributes={"agency": "x"}, issuee=issuer.aid)
     with raises_code(errors.NOT_SEDI_CORE):
         await sedi.derive_sedi_core(acdc=other.acdc, tel=other.chain, far=None,
-                                    bridge=demo_bridge, policy=POLICY, holder_key=holder,
-                                    issued_at=_now(), lifetime=HOUR)
+                                    bridge=demo_bridge, policy=POLICY, bindkey=holder.acdc,
+                                    bindkey_tel=holder.chain, lifetime=HOUR)
 
 
 # --- the bridge has to be what the posture says it is ---
@@ -347,25 +387,129 @@ async def test_a_leaf_without_one_san_uri_is_refused(graph, demo_bridge, holder,
         await _derive(graph, demo_bridge, holder)
 
 
-async def test_a_token_may_not_outlive_its_leaf(graph, lockbox, holder, raises_code):
+async def test_a_token_may_not_outlive_its_leaf(graph, lockbox, raises_code):
     bridge = await _demo_bridge(lockbox, leaf_days=1)
     ends = bridge.cert.not_valid_after_utc
-    await _derive(graph, bridge, holder, issued_at=ends - HOUR, lifetime=HOUR)
+    holder = await graph.issue_binding(valid_from=bridge.cert.not_valid_before_utc - 2 * HOUR,
+                                       valid_until=ends + HOUR)
+    at = lambda moment: (lambda: moment)  # noqa: E731 -- the reissuer's clock, as the row needs it
+    await _derive(graph, bridge, holder, issued_at=ends - HOUR, lifetime=HOUR,
+                  clock=at(ends - HOUR))
     with raises_code(errors.OUTLIVES_CERTIFICATE):
-        await _derive(graph, bridge, holder, issued_at=ends - HOUR, lifetime=2 * HOUR)
+        await _derive(graph, bridge, holder, issued_at=ends - HOUR, lifetime=2 * HOUR,
+                      clock=at(ends - HOUR))
+    early = bridge.cert.not_valid_before_utc - HOUR
     with raises_code(errors.OUTLIVES_CERTIFICATE):
-        await _derive(graph, bridge, holder,
-                      issued_at=bridge.cert.not_valid_before_utc - HOUR, lifetime=HOUR)
+        await _derive(graph, bridge, holder, issued_at=early, lifetime=HOUR, clock=at(early))
 
 
 # --- what the caller hands in ---
 
-async def test_holder_key_is_required_public_and_p256(graph, demo_bridge, raises_code):
-    private = ECKey.generate_key("P-256", private=True)
-    p384 = ECKey.generate_key("P-384", private=False)
-    for bad in (None, private, p384, "not a key"):
-        with raises_code(errors.HOLDER_KEY_INVALID):
-            await _derive(graph, demo_bridge, bad)
+# --- the holder binding (this.i @owfbhhwv) ---
+
+async def test_a_binding_from_another_aid_is_refused(graph, lockbox, demo_bridge, raises_code):
+    """Gal's binding, or another copy's, cannot be attached to this copy of Guy's Core."""
+    gal = await lockbox.mint(witnesses=(), toad=0)
+    with raises_code(errors.BINDING_AID_MISMATCH):
+        await _derive(graph, demo_bridge, await graph.issue_binding(gal))
+
+
+async def test_a_binding_not_issued_to_itself_is_refused(graph, lockbox, demo_bridge,
+                                                         raises_code):
+    gal = await lockbox.mint(witnesses=(), toad=0)
+    with raises_code(errors.BINDING_AID_MISMATCH):
+        await _derive(graph, demo_bridge, await graph.issue_binding(issuee=gal))
+
+
+async def test_a_revoked_binding_is_refused_by_name(graph, demo_bridge, holder, raises_code):
+    revocation = await holder.registry.revoke(said=_said(holder))
+    with raises_code(errors.BINDING_REVOKED):
+        await _derive(graph, demo_bridge, holder, bindkey_tel=revocation.chain)
+
+
+async def test_any_other_refusal_of_the_binding_is_heti_s_own(graph, demo_bridge, holder):
+    """Only revocation is renamed; every other refusal propagates as heti raised it."""
+    from bakobo.errors import BakoboError
+
+    with pytest.raises(BakoboError) as caught:
+        await _derive(graph, demo_bridge, holder, bindkey_tel=graph.core.chain)
+    assert caught.value.code not in {errors.BINDING_REVOKED.code, errors.NOT_A_BINDING.code}
+
+
+async def test_a_derivative_may_not_outlive_its_binding(graph, demo_bridge, raises_code):
+    now = _now()
+    ending = await graph.issue_binding(valid_until=now + 2 * HOUR)
+    await _derive(graph, demo_bridge, ending, issued_at=now, lifetime=HOUR)
+    with raises_code(errors.BINDING_OUT_OF_WINDOW):
+        await _derive(graph, demo_bridge, ending, issued_at=now + HOUR,
+                      lifetime=HOUR + datetime.timedelta(seconds=1))
+
+
+async def test_an_expired_binding_is_refused(graph, demo_bridge, raises_code):
+    now = _now()
+    expired = await graph.issue_binding(valid_until=now - datetime.timedelta(seconds=1))
+    with raises_code(errors.BINDING_OUT_OF_WINDOW):
+        await _derive(graph, demo_bridge, expired, issued_at=now)
+
+
+async def test_a_binding_that_has_not_started_is_refused(graph, demo_bridge, raises_code):
+    now = _now()
+    later = await graph.issue_binding(valid_from=now + HOUR, valid_until=now + 3 * HOUR)
+    with raises_code(errors.BINDING_OUT_OF_WINDOW):
+        await _derive(graph, demo_bridge, later, issued_at=now)
+    await _derive(graph, demo_bridge, later, issued_at=now + HOUR)
+
+
+async def test_a_credential_that_is_not_a_bindkey_is_refused(graph, demo_bridge, raises_code):
+    with raises_code(errors.NOT_A_BINDING):
+        await _derive(graph, demo_bridge, graph.agent_as_binding())
+
+
+def test_only_an_issued_binding_is_live(raises_code):
+    import types
+
+    sedi.demand_live_binding(types.SimpleNamespace(state="issued", said="E" * 44))
+    for state in ("anchored", "revoked", "unknown"):
+        with raises_code(errors.BINDING_REVOKED):
+            sedi.demand_live_binding(types.SimpleNamespace(state=state, said="E" * 44))
+
+
+def _jwk(curve=ec.SECP256R1()):
+    public = ECKey.import_key(ec.generate_private_key(curve).public_key())
+    return {k: public.as_dict(private=False)[k] for k in ("kty", "crv", "x", "y")}
+
+
+def test_a_jwk_binding_yields_its_public_key():
+    jwk = _jwk()
+    assert sedi.bound_key({"keyFormat": "jwk", "pubkey": jwk}).as_dict(private=False) == jwk
+
+
+def test_a_cesr_binding_yields_the_same_key_as_a_jwk():
+    from keri.core import signing
+    from keri.core.coring import MtrDex
+
+    for transferable in (True, False):
+        signer = signing.Signer(code=MtrDex.ECDSA_256r1_Seed, transferable=transferable)
+        key = sedi.bound_key({"keyFormat": "cesr", "pubkey": signer.verfer.qb64})
+        public = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), signer.verfer.raw)
+        assert key.as_dict(private=False) == ECKey.import_key(public).as_dict(private=False)
+
+
+@pytest.mark.parametrize("attributes", [
+    {"keyFormat": "jwk", "pubkey": {**_jwk(), "crv": "P-384"}},
+    {"keyFormat": "jwk", "pubkey": _jwk(ec.SECP384R1())},
+    {"keyFormat": "jwk", "pubkey": {**_jwk(), "d": "A" * 43}},
+    {"keyFormat": "jwk", "pubkey": "not a key"},
+    {"keyFormat": "cesr", "pubkey": "DA7Fm_kxxP4ZXb7iuVQoJJdTZkcn0vafa8KdcMjpS0Wy"},
+    {"keyFormat": "cesr", "pubkey": "not cesr"},
+    {"keyFormat": "cesr", "pubkey": {"kty": "EC"}},
+    {"keyFormat": "pem", "pubkey": "x"},
+    {},
+], ids=["crv-p384-label", "p384-key", "private-member", "jwk-string", "ed25519", "bad-cesr",
+        "cesr-object", "pem", "empty"])
+def test_anything_but_a_public_p256_key_is_refused(attributes, raises_code):
+    with raises_code(errors.HOLDER_KEY_INVALID):
+        sedi.bound_key(attributes)
 
 
 async def test_policy_is_required(graph, demo_bridge, holder, raises_code):
@@ -429,9 +573,11 @@ async def test_the_eu_library_accepts_the_derivative_under_the_demo_root(
 
 
 @needs_harness
-async def test_the_eu_library_refuses_the_derivative_after_it_expires(
-        graph, demo_bridge, holder):
-    token = await _derive(graph, demo_bridge, holder, issued_at=_now() - 2 * HOUR, lifetime=HOUR)
+async def test_the_eu_library_refuses_the_derivative_after_it_expires(graph, demo_bridge):
+    back_dated = await graph.issue_binding(valid_from=_now() - 3 * HOUR)
+    then = _now() - 2 * HOUR
+    token = await _derive(graph, demo_bridge, back_dated, issued_at=then, lifetime=HOUR,
+                          clock=lambda: then)
     code, verdict = _ask(token, demo_bridge.root)
     assert code == 1
     assert "Expired" in verdict["error"]
@@ -470,3 +616,288 @@ async def test_a_leaf_whose_key_is_not_p256_is_refused_by_name(graph, demo_bridg
     demo_bridge.cert = leaf
     with raises_code(errors.LEAF_KEY_UNSUPPORTED):
         await _derive(graph, demo_bridge, holder)
+
+
+# --- ordering and shape (Copilot on #6) ---
+
+def _compacted(issuance):
+    """The same credential with its attribute section compacted to its SAID, as a holder may send it."""
+    from keri.core import serdering
+
+    from arf_interop.pipeline import strip_genus
+
+    sad = dict(serdering.SerderACDC(raw=strip_genus(issuance.acdc)).sad)
+    sad["a"] = sad["a"]["d"]
+    return serdering.SerderACDC(sad=sad, makify=True).raw
+
+
+async def test_a_compacted_core_is_refused_before_the_binding_is_judged(graph, demo_bridge,
+                                                                        holder, raises_code):
+    """A withheld attribute section is COMPACT_ATTRIBUTES, not a binding mismatch against None."""
+    with raises_code(errors.COMPACT_ATTRIBUTES):
+        await _derive(graph, demo_bridge, holder, acdc=_compacted(graph.core))
+
+
+async def test_a_malformed_binding_is_refused_by_heti_with_a_code(graph, demo_bridge, holder):
+    """The binding is verified before it is parsed, so garbage meets heti's coded refusal."""
+    from bakobo.errors import BakoboError
+
+    with pytest.raises(BakoboError):
+        await _derive(graph, demo_bridge, holder, bindkey=b"not an acdc at all")
+
+
+async def test_a_compacted_binding_is_refused_by_name(graph, demo_bridge, holder, raises_code):
+    """The schema permits a compact a-section, and heti verifies one; there is no key to bind."""
+    with raises_code(errors.COMPACT_ATTRIBUTES):
+        await _derive(graph, demo_bridge, holder, bindkey=_compacted(holder))
+
+
+async def test_without_valid_from_the_window_starts_at_the_verified_issuance(graph, demo_bridge,
+                                                                            raises_code):
+    """Copilot on #6: the declared dt is the holder's own word. The registry's issuance event is
+    the record heti verified, so a backdated dt cannot open the window earlier."""
+    now = _now()
+    backdated = await graph.issue_binding(declared=now - 3 * HOUR)
+    with raises_code(errors.BINDING_OUT_OF_WINDOW):
+        await _derive(graph, demo_bridge, backdated, issued_at=now - HOUR, clock=lambda: now - HOUR)
+    await _derive(graph, demo_bridge, backdated, issued_at=_now() + datetime.timedelta(seconds=1))
+
+
+# --- the reissuer's clock dates the derivative (Codex on #6) ---
+
+class _SlowLockbox:
+    """Verifies for real, and the reissuer's clock advances by ``delay`` during each verification."""
+
+    def __init__(self, lockbox, now: list, delay: datetime.timedelta):
+        self._lockbox, self._now, self._delay = lockbox, now, delay
+
+    async def verify_acdc(self, **kwargs):
+        verdict = await self._lockbox.verify_acdc(**kwargs)
+        self._now[0] += self._delay
+        return verdict
+
+
+async def test_the_clock_is_read_after_verification_and_is_the_iat(graph, demo_bridge, holder):
+    """A slow verification cannot sign an iat that was stale before signing began."""
+    start = _now()
+    now = [start]
+    demo_bridge.lockbox = _SlowLockbox(demo_bridge.lockbox, now, delay=2 * datetime.timedelta(
+        minutes=1))
+    _, payload = _parts(await _derive(graph, demo_bridge, holder, clock=lambda: now[0]))
+    assert now[0] == start + 4 * datetime.timedelta(minutes=1), "two verifications, two delays"
+    assert payload["iat"] == int(now[0].timestamp())
+    assert payload["exp"] == payload["iat"] + int(HOUR.total_seconds())
+
+
+async def test_the_default_clock_is_the_system_clock(graph, demo_bridge, holder):
+    before = datetime.datetime.now(datetime.UTC)
+    _, payload = _parts(await _derive(graph, demo_bridge, holder))
+    after = datetime.datetime.now(datetime.UTC)
+    assert int(before.timestamp()) <= payload["iat"] <= int(after.timestamp()) + 1
+
+
+async def test_a_sub_second_start_is_compared_as_encoded(graph, demo_bridge, raises_code):
+    """The encoded iat is whole seconds, so a fractional comparison could admit one below the start."""
+    whole = _now() + HOUR
+    starts = whole + datetime.timedelta(milliseconds=500)
+    binding = await graph.issue_binding(valid_from=starts, valid_until=whole + 3 * HOUR)
+    later_in_that_second = whole + datetime.timedelta(milliseconds=700)
+    _, payload = _parts(await _derive(graph, demo_bridge, binding,
+                                      issued_at=later_in_that_second))
+    assert payload["iat"] == int(whole.timestamp()) + 1, "rounded up, never truncated below"
+    assert payload["iat"] >= starts.timestamp()
+    earlier_in_the_second_before = whole - datetime.timedelta(milliseconds=300)
+    with raises_code(errors.BINDING_OUT_OF_WINDOW):
+        await _derive(graph, demo_bridge, binding, issued_at=earlier_in_the_second_before)
+
+
+async def test_a_naive_clock_is_refused(graph, demo_bridge, holder, raises_code):
+    with raises_code(errors.NAIVE_TIME):
+        await _derive(graph, demo_bridge, holder, clock=lambda: datetime.datetime(2026, 10, 1))
+
+
+def test_the_registry_time_is_rounded_up_to_the_second():
+    """Codex on #6: flooring opened the window up to a second before the issuance."""
+    whole = datetime.datetime(2026, 9, 24, 12, 0, 0, tzinfo=datetime.UTC)
+    assert sedi.ceil_second(whole) == whole
+    assert sedi.ceil_second(whole + datetime.timedelta(microseconds=1)) == whole + \
+        datetime.timedelta(seconds=1)
+    assert sedi.ceil_second(whole + datetime.timedelta(microseconds=999_999)) == whole + \
+        datetime.timedelta(seconds=1)
+
+
+async def test_a_derivative_in_the_issuance_second_but_before_it_is_refused(graph, demo_bridge,
+                                                                            raises_code):
+    """The sub-second boundary, end to end: the whole second before the rounded-up issuance fails."""
+    binding = await graph.issue_binding()
+    issued = sedi.registry_issuance(binding.chain)
+    if issued.microsecond == 0:
+        pytest.skip("heti issued on a whole second, so there is no sub-second boundary to test")
+    floor = issued.replace(microsecond=0)
+    with raises_code(errors.BINDING_OUT_OF_WINDOW):
+        await _derive(graph, demo_bridge, binding, clock=lambda: floor - datetime.timedelta(
+            microseconds=1))
+    await _derive(graph, demo_bridge, binding, clock=lambda: issued)
+
+
+
+def _off_curve_cesr() -> str:
+    """A 1AAJ CESR key whose compressed point has an x with no point on P-256."""
+    from keri.core.coring import Matter, MtrDex
+
+    for x in range(1, 256):
+        raw = b"\x02" + x.to_bytes(32, "big")
+        try:
+            ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), raw)
+        except ValueError:
+            return Matter(raw=raw, code=MtrDex.ECDSA_256r1).qb64
+    raise AssertionError("no off-curve x found")  # pragma: no cover
+
+
+@pytest.mark.parametrize("attributes", [
+    {"keyFormat": "jwk", "pubkey": {"kty": "EC", "crv": "P-256", "x": "A" * 43, "y": "A" * 43}},
+    {"keyFormat": "cesr", "pubkey": _off_curve_cesr()},
+], ids=["jwk-origin", "cesr-off-curve"])
+def test_an_off_curve_key_is_refused(attributes, raises_code):
+    """schema#11 Copilot finding, declined there because joserfc and cryptography already refuse
+    these; this pins that they do, so a library change cannot silently let one through."""
+    with raises_code(errors.HOLDER_KEY_INVALID):
+        sedi.bound_key(attributes)
+
+
+# --- time zones and exact starts (Codex on #6, third round) ---
+
+NEW_YORK = __import__("zoneinfo").ZoneInfo("America/New_York")
+
+
+async def _bridge_around(lockbox, moment: datetime.datetime):
+    """A demo-ca root and leaf whose windows cover ``moment``, however far from today it is."""
+    from demo_ca import profiles
+    from heti.anchored.produce import Algorithm
+
+    from arf_interop.governance import anchor_certificate
+    from arf_interop.keri_signer import KeriSigner
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    utc = moment.astimezone(datetime.UTC).replace(microsecond=0)
+    root = profiles.sdjwt_root(key=key, not_before=utc - 10 * datetime.timedelta(days=1))
+    facet = await lockbox.mint(witnesses=(), toad=0, algorithm=Algorithm.P256)
+    leaf = profiles.sdjwt_leaf(issuer=(root, key), subject_key=KeriSigner(facet).public_key(),
+                               iss=ISS, not_before=utc - 5 * datetime.timedelta(days=1),
+                               lifetime=10 * datetime.timedelta(days=1))
+    await anchor_certificate(facet=facet, cert=leaf)
+    return DemoBridge(lockbox=lockbox, facet=facet, cert=leaf, root=root)
+
+
+async def test_spring_forward_exp_is_checked_in_epoch_seconds(graph, lockbox, raises_code):
+    """New York 2026-03-08 01:30 EST plus two hours is 04:30 EDT on the epoch but 03:30 on the wall.
+    A window checked in wall time let exp outlive it by the lost hour."""
+    clock_reading = datetime.datetime(2026, 3, 8, 1, 30, tzinfo=NEW_YORK)
+    utc = clock_reading.astimezone(datetime.UTC)
+    bridge = await _bridge_around(lockbox, clock_reading)
+    # Ends at 08:00Z: after the wall-clock end (03:30 EDT = 07:30Z), before the real exp (08:30Z).
+    binding = await graph.issue_binding(valid_from=utc - HOUR,
+                                        valid_until=utc + datetime.timedelta(minutes=90))
+    with raises_code(errors.BINDING_OUT_OF_WINDOW):
+        await _derive(graph, bridge, binding, clock=lambda: clock_reading, lifetime=2 * HOUR)
+    roomy = await graph.issue_binding(valid_from=utc - HOUR, valid_until=utc + 3 * HOUR)
+    _, payload = _parts(await _derive(graph, bridge, roomy, clock=lambda: clock_reading,
+                                      lifetime=2 * HOUR))
+    assert payload["iat"] == int(utc.timestamp())
+    assert payload["exp"] == int(utc.timestamp()) + 2 * 3600
+
+
+async def test_fall_back_rounding_never_backdates_iat(graph, lockbox):
+    """2026-11-01 01:00:00.5 with fold=1 is EST, 06:00:00.5Z. Rounding in local time dropped the fold
+    and dated iat an hour early, at 05:00:01Z."""
+    clock_reading = datetime.datetime(2026, 11, 1, 1, 0, 0, 500_000, tzinfo=NEW_YORK, fold=1)
+    utc = clock_reading.astimezone(datetime.UTC)
+    assert utc == datetime.datetime(2026, 11, 1, 6, 0, 0, 500_000, tzinfo=datetime.UTC)
+    bridge = await _bridge_around(lockbox, clock_reading)
+    binding = await graph.issue_binding(valid_from=utc - HOUR, valid_until=utc + 3 * HOUR)
+    _, payload = _parts(await _derive(graph, bridge, binding, clock=lambda: clock_reading))
+    assert payload["iat"] == int(utc.timestamp()) + 1
+
+
+def test_ceil_second_works_in_utc_whatever_the_zone():
+    folded = datetime.datetime(2026, 11, 1, 1, 0, 0, 500_000, tzinfo=NEW_YORK, fold=1)
+    rounded = sedi.ceil_second(folded)
+    assert rounded.utcoffset() == datetime.timedelta(0)
+    assert rounded == datetime.datetime(2026, 11, 1, 6, 0, 1, tzinfo=datetime.UTC)
+
+
+async def test_signing_before_an_exact_valid_from_is_refused(graph, demo_bridge, raises_code):
+    """now .200 against validFrom .500: rounding both up made them equal and let it through."""
+    whole = _now() + HOUR
+    binding = await graph.issue_binding(valid_from=whole + datetime.timedelta(milliseconds=500),
+                                        valid_until=whole + 3 * HOUR)
+    with raises_code(errors.BINDING_OUT_OF_WINDOW):
+        await _derive(graph, demo_bridge, binding,
+                      clock=lambda: whole + datetime.timedelta(milliseconds=200))
+    await _derive(graph, demo_bridge, binding,
+                  clock=lambda: whole + datetime.timedelta(milliseconds=500))
+
+
+# --- a binding time without an offset is refused, never read as server-local (Codex on #6) ---
+
+@pytest.fixture
+def east_of_utc(monkeypatch):
+    """Run in a zone that is not UTC, so reading a naive time as local would visibly shift it."""
+    import time
+
+    monkeypatch.setenv("TZ", "Europe/Athens")
+    time.tzset()
+    assert datetime.datetime(2026, 9, 24, 10, 0).astimezone().utcoffset() != datetime.timedelta(0)
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+@pytest.mark.parametrize("field", ["valid_from", "valid_until"])
+async def test_an_offsetless_binding_time_is_refused(graph, demo_bridge, east_of_utc, field,
+                                                     raises_code):
+    """heti validates without a format checker, so an offsetless date-time reaches us. Read as
+    local time on a UTC+3 box it would move the window three hours."""
+    now = datetime.datetime.now(datetime.UTC)
+    times = {"valid_from": now - HOUR, "valid_until": now + 3 * HOUR}
+    times[field] = times[field].replace(tzinfo=None)
+    binding = await graph.issue_binding(**times)
+    with raises_code(errors.NAIVE_TIME):
+        await _derive(graph, demo_bridge, binding)
+
+
+async def test_an_unparseable_binding_time_is_refused_with_a_code(graph, demo_bridge, raises_code):
+    binding = await graph.issue_binding(valid_until="the day after tomorrow")
+    with raises_code(errors.BINDING_TIME_MALFORMED):
+        await _derive(graph, demo_bridge, binding)
+
+
+@pytest.mark.parametrize("text", ["2026-09-24T10:00:00+24:00", "0001-01-01T00:00:00+01:00"],
+                         ids=["offset-out-of-range", "overflows-utc"])
+async def test_a_time_that_parses_but_cannot_be_placed_is_refused(graph, demo_bridge, text,
+                                                                  raises_code):
+    """Codex on #6: these escaped as ValueError from utcoffset and OverflowError from astimezone."""
+    binding = await graph.issue_binding(valid_until=text)
+    with raises_code(errors.BINDING_TIME_MALFORMED):
+        await _derive(graph, demo_bridge, binding)
+
+
+class _Evasive(datetime.tzinfo):
+    """A tzinfo that is present and still declines to say its offset."""
+
+    def utcoffset(self, moment):
+        return None
+
+    def dst(self, moment):
+        return None
+
+    def tzname(self, moment):
+        return "evasive"
+
+
+async def test_a_clock_whose_zone_gives_no_offset_is_refused(graph, demo_bridge, holder,
+                                                             raises_code):
+    reading = datetime.datetime(2026, 10, 1, 12, 0, tzinfo=_Evasive())
+    assert reading.tzinfo is not None and reading.utcoffset() is None
+    with raises_code(errors.NAIVE_TIME):
+        await _derive(graph, demo_bridge, holder, clock=lambda: reading)

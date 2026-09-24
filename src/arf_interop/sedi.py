@@ -48,10 +48,14 @@ VCT = "https://trust.bakobo.com/demo/vct/sedi-core-derived"
 EVIDENCE_TYPE = "keri-acdc-verification"
 
 
+BINDKEY_SCHEMA = "EEOlXEm4qnRfnZMEOmK9dI-ZzPWpGzq4zSr8V_Lbg9uA"
+"""bakobo/schema bindkey-private 1.0.0: the holder's private P-256 key for derivation."""
+
+
 async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, policy: str,
-                           holder_key, issued_at: datetime.datetime,
+                           bindkey: bytes, bindkey_tel: bytes | None,
                            lifetime: datetime.timedelta, vct: str = VCT,
-                           recency: float = RECENCY) -> str:
+                           recency: float = RECENCY, clock=None) -> str:
     """Verify a SEDI Core with its far nodes, then mint a derivative under the bridge's leaf.
 
     ``far`` is what ``verify_acdc`` takes: ``(acdc, tel)`` pairs for the credentials Core's edges
@@ -60,16 +64,21 @@ async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, polic
 
     ``bridge`` carries ``lockbox``, ``facet`` and ``cert``: the leaf must certify the facet's
     current key and be anchored in its KEL. The token's ``iss`` is read from that leaf.
+
+    ``bindkey`` and ``bindkey_tel`` are the holder's private bindkey and its registry evidence.
+    heti verifies it, it must be live, issued by the Core's own issuee to itself, and valid for
+    the whole derivative lifetime, and its P-256 key becomes ``cnf`` (@owfbhhwv).
+
+    There is no issued_at: ``clock`` (the system clock by default) is read once, after both
+    credentials are verified and immediately before signing, and that reading rounded up to the
+    whole second is the derivative's ``iat``. Every window is checked against the exact
+    whole-second values that are encoded (@owfbhhwv, Codex on #6).
     """
-    _demand_holder_key(holder_key)
     # A non-empty string, not merely truthy: True, 1 or a mapping would be signed into the
     # evidence claim as though it named a policy.
     if not (isinstance(policy, str) and policy):
         raise errors.POLICY_MISSING()
-    if issued_at.tzinfo is None:
-        raise errors.NAIVE_TIME(field="issued_at")
     issuer = _issuer_uri(bridge.cert)
-    _demand_inside(bridge.cert, issued_at, issued_at + lifetime)
     _demand_p256_leaf(bridge.cert)
     governance = check_governance(facet=bridge.facet, cert=bridge.cert)
     if not governance.anchored:
@@ -81,6 +90,30 @@ async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, polic
                                    accepted=", ".join(CORE_SCHEMAS))
 
     section = serdering.SerderACDC(raw=strip_genus(acdc)).sad.get("a")
+    # The Core's own shape first: a withheld attribute section has no issuee to bind to, and
+    # judging the binding against nothing would report the wrong obstacle.
+    if not isinstance(section, dict):
+        raise errors.COMPACT_ATTRIBUTES()
+    holder_key, valid_from, valid_until = await _verified_binding(
+        bridge.lockbox, bindkey=bindkey, tel=bindkey_tel, holder=section.get("i"),
+        recency=recency)
+
+    # One reading of the reissuer's clock, after every verification and just before signing,
+    # converted to UTC at once so no later step does wall-clock arithmetic in a zone with DST or
+    # loses a fold in a repeated hour. The raw reading is compared with the exact starts; only
+    # then is it rounded up to the whole-second iat, and iat and exp, the values encoded, are
+    # compared with the ends (@owfbhhwv, Codex on #6).
+    now = (clock or _system_now)()
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise errors.NAIVE_TIME(field="clock")
+    now = now.astimezone(datetime.UTC)
+    start = ceil_second(now)
+    end = start + datetime.timedelta(seconds=int(lifetime.total_seconds()))
+    _demand_inside(bridge.cert, now, end)
+    if now < valid_from or end > valid_until:
+        raise errors.BINDING_OUT_OF_WINDOW(start=now.isoformat(), end=end.isoformat(),
+                                           valid_from=valid_from.isoformat(),
+                                           valid_until=valid_until.isoformat())
     evidence = {
         "type": EVIDENCE_TYPE,
         "acdc": verdict.said,
@@ -94,7 +127,7 @@ async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, polic
         issuer=issuer,
         chain=[bridge.cert],
         key=KeriSigner(bridge.facet),
-        issued_at=issued_at,
+        issued_at=start,
         lifetime=lifetime,
         holder_key=holder_key,
         claims={"evidence": [evidence]},
@@ -153,12 +186,137 @@ def _demand_inside(cert: x509.Certificate, start: datetime.datetime,
                                           cert_end=cert_end.isoformat())
 
 
-def _demand_holder_key(key) -> None:
+async def _verified_binding(lockbox, *, bindkey: bytes, tel, holder, recency):
+    """A verified, live, self-issued binding from ``holder``: its key and its window.
+
+    Both ends are exact instants in UTC. The caller checks the window once the derivative's time
+    is known, comparing the raw clock reading with the start and the encoded exp with the end.
+    """
+    from bakobo.errors import BakoboError
+    from heti.anchored.produce import errors as heti_errors
+
+    # Verified before it is parsed, so malformed input meets heti's coded refusal rather than a
+    # parser exception.
+    try:
+        verdict = await lockbox.verify_acdc(acdc=bindkey, tel=tel, recency=recency)
+    except BakoboError as refusal:
+        # Two credentials are verified in one derivation; say which one was revoked. heti has
+        # parsed it by now, so the SAID can be read back.
+        if refusal.code == heti_errors.ACDC_REVOKED.code:
+            said = serdering.SerderACDC(raw=strip_genus(bindkey)).said
+            raise errors.BINDING_REVOKED(said=said, state="revoked") from None
+        raise
+    serder = serdering.SerderACDC(raw=strip_genus(bindkey))
+    if verdict.schema != BINDKEY_SCHEMA:
+        raise errors.NOT_A_BINDING(said=verdict.said, schema=verdict.schema,
+                                   expected=BINDKEY_SCHEMA)
+    demand_live_binding(verdict)
+
+    sad = serder.sad
+    attributes = sad["a"]
+    # The schema permits a compact attribute section and heti verifies one, but a withheld section
+    # declares no key, so there is nothing to bind.
+    if not isinstance(attributes, dict):
+        raise errors.COMPACT_ATTRIBUTES()
+    if not (sad["i"] == attributes.get("i") == holder):
+        raise errors.BINDING_AID_MISMATCH(issuer=sad["i"], issuee=attributes.get("i"),
+                                          holder=holder)
+    # validFrom when stated; otherwise the issuance recorded in the registry event heti verified,
+    # not the credential's own dt, which is only the holder's word (Copilot on #6).
+    valid_from = (_instant(attributes["validFrom"], "validFrom") if "validFrom" in attributes
+                  else registry_issuance(tel, verdict.head_said))
+    valid_until = _instant(attributes["validUntil"], "validUntil")
+    return bound_key(attributes), valid_from, valid_until
+
+
+def registry_issuance(tel: bytes, head_said: str | None = None) -> datetime.datetime:
+    """The dt of a registry event: the one heti accepted as the live head, or else the last.
+
+    KERI key events carry no time, so this is the most authoritative time the binding has. It is
+    still set by the holder, who issued the binding to itself, which is why the reissuer's own
+    clock bounds the derivative from below as well (Codex on #6).
+    """
+    stream = strip_genus(tel)
+    events, position, last = {}, 0, None
+    while (start := stream.find(b'{"v":"ACDC', position)) >= 0:
+        event = serdering.SerderACDC(raw=stream[start:])
+        events[event.said] = last = event.sad
+        position = start + event.size
+    return _instant((events[head_said] if head_said else last)["dt"], "registry dt")
+
+
+def ceil_second(moment: datetime.datetime) -> datetime.datetime:
+    """``moment`` rounded up to the whole second.
+
+    A JWT's times are whole seconds, and rounding down would date a derivative before the moment
+    it was made. The arithmetic is done in UTC, because rounding a local time in a repeated
+    fall-back hour can drop its fold and move it an hour (Codex on #6).
+    """
+    moment = moment.astimezone(datetime.UTC)
+    whole = moment.replace(microsecond=0)
+    return whole if whole == moment else whole + datetime.timedelta(seconds=1)
+
+
+def _system_now() -> datetime.datetime:
+    return datetime.datetime.now(datetime.UTC)
+
+
+def demand_live_binding(verdict) -> None:
+    """Only a binding whose registry says issued is live; anchored-only or revoked is not."""
+    if verdict.state != "issued":
+        raise errors.BINDING_REVOKED(said=verdict.said, state=verdict.state)
+
+
+def _instant(text: str, field: str) -> datetime.datetime:
+    """An RFC 3339 time as an instant in UTC, so every comparison is in one zone.
+
+    A time with no offset is refused, never read as local time: astimezone would take the server's
+    zone, and a binding would open or close hours away from where its holder put it (Codex on #6).
+    heti validates without a format checker, so neither this nor a malformed value can be assumed
+    away upstream.
+    """
+    try:
+        moment = datetime.datetime.fromisoformat(text)
+        offset = moment.utcoffset()
+        if offset is None:
+            raise errors.NAIVE_TIME(field=field)
+        # Parsing is not placing: an offset outside +/-24h fails in utcoffset on some builds, and
+        # a time near year 1 or 9999 overflows on the way to UTC. Both are refused by name.
+        return moment.astimezone(datetime.UTC)
+    except (TypeError, ValueError, OverflowError):
+        raise errors.BINDING_TIME_MALFORMED(field=field, text=text) from None
+
+
+def bound_key(attributes: dict):
+    """The public P-256 key a binding declares, as a joserfc key, whatever its keyFormat."""
     from joserfc.jwk import ECKey
 
-    if not isinstance(key, ECKey):
-        raise errors.HOLDER_KEY_INVALID(found=type(key).__name__)
+    key_format, pubkey = attributes.get("keyFormat"), attributes.get("pubkey")
+    try:
+        if key_format == "jwk" and isinstance(pubkey, dict) and "d" not in pubkey:
+            key = ECKey.import_key(pubkey)
+        elif key_format == "cesr" and isinstance(pubkey, str):
+            key = _cesr_key(pubkey)
+        else:
+            raise errors.HOLDER_KEY_INVALID(found=f"a {key_format!r} key")
+    except (ValueError, TypeError) as cause:
+        raise errors.HOLDER_KEY_INVALID(found=f"unreadable ({cause})") from None
     if key.is_private or key.as_dict(private=False).get("crv") != "P-256":
-        raise errors.HOLDER_KEY_INVALID(
-            found=("a private key" if key.is_private
-                   else f"a {key.as_dict(private=False).get('crv')} key"))
+        raise errors.HOLDER_KEY_INVALID(found=f"a {key.as_dict(private=False).get('crv')} key")
+    return key
+
+
+def _cesr_key(qb64: str):
+    """A CESR ECDSA secp256r1 verification key (1AAJ or 1AAI) as a joserfc key."""
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from joserfc.jwk import ECKey
+    from keri.core.coring import MtrDex, Verfer
+
+    try:
+        verfer = Verfer(qb64=qb64)
+    except Exception as cause:  # keripy raises its own hierarchy for malformed CESR
+        raise ValueError(f"not CESR: {cause}") from None
+    if verfer.code not in (MtrDex.ECDSA_256r1, MtrDex.ECDSA_256r1N):
+        raise errors.HOLDER_KEY_INVALID(found=f"a CESR key with code {verfer.code}")
+    return ECKey.import_key(ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(),
+                                                                         verfer.raw))
