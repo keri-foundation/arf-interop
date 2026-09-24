@@ -84,8 +84,8 @@ SEDI Core, copied verbatim from `bakobo/schema` at `1ad7659` (2026-09-23): `sedi
 
 ## `bindkey-private.schema.json` and `bindkey-private.rules.json`
 
-bakobo/schema's `bindkey-private` 1.0.0, copied verbatim from branch `private-bindkey` at `bedd16e` (2026-09-24), SAID `EEOlXEm4qnRfnZMEOmK9dI-ZzPWpGzq4zSr8V_Lbg9uA`, together with its rules document. `tests/test_sedi_core.py` has Guy issue one to himself, and `derive_sedi_core` verifies it and binds `cnf` to its key (`this.i` @owfbhhwv). The pin must move to `main` once that branch merges.
+bakobo/schema's `bindkey-private` 1.0.0, copied verbatim from `main` at `74bb4a8` (2026-09-24), SAID `EEOlXEm4qnRfnZMEOmK9dI-ZzPWpGzq4zSr8V_Lbg9uA`, together with its rules document. `tests/test_sedi_core.py` has Guy issue one to himself, and `derive_sedi_core` verifies it and binds `cnf` to its key (`this.i` @owfbhhwv).
 
 ## `foreign-evidence.schema.json` and `foreign-evidence.rules.json`
 
-bakobo/schema's `foreign-evidence` 1.0.0, copied verbatim from branch `foreign-evidence` at `7f9e1fb` (2026-09-24), SAID `EH4PDqEiMgA6gO0hjC5bnbosnBdGjUKug60yhx9CtUAO`, and its rules document, SAID `ELGhB_hackGxbEGXJFS5joB4w1FsBHCxvYsF14cOltoL`. `tests/test_inbound.py` issues it for the Commission's test PID, and `tests/test_checks.py` holds its `checks` vocabulary equal to `verify.CHECKS`. The pin must move to `main` once that branch merges.
+bakobo/schema's `foreign-evidence` 1.0.0, copied verbatim from `main` at `74bb4a8` (2026-09-24), SAID `EH4PDqEiMgA6gO0hjC5bnbosnBdGjUKug60yhx9CtUAO`, and its rules document, SAID `ELGhB_hackGxbEGXJFS5joB4w1FsBHCxvYsF14cOltoL`. `tests/test_inbound.py` issues it for the Commission's test PID, and `tests/test_checks.py` holds its `checks` vocabulary equal to `verify.CHECKS`.
