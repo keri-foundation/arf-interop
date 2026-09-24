@@ -237,6 +237,7 @@ async def test_a_walked_core_becomes_a_verifiable_attestation(graph, demo_bridge
     token = await _derive(graph, demo_bridge, holder)
     verdict = verify_eaa(token=token, anchors=[demo_bridge.root], now=_now(),
                          require_issuer_binding=True, leeway=datetime.timedelta(0))
+    assert "issuer-binding" in verdict.checks, "the demo-ca leaf's SAN binds iss"
     for name, value in WIRE.items():
         assert verdict.claims[name] == value
     assert verdict.claims["iss"] == ISS
@@ -438,7 +439,10 @@ async def test_any_other_refusal_of_the_binding_is_heti_s_own(graph, demo_bridge
 
 async def test_a_derivative_may_not_outlive_its_binding(graph, demo_bridge, raises_code):
     now = _now()
-    ending = await graph.issue_binding(valid_until=now + 2 * HOUR)
+    # An explicit start: without one the window opens at the binding's exact registry issuance,
+    # which can land milliseconds after now was taken, and the first derivation would then be
+    # refused for starting too early rather than accepted.
+    ending = await graph.issue_binding(valid_from=now - HOUR, valid_until=now + 2 * HOUR)
     await _derive(graph, demo_bridge, ending, issued_at=now, lifetime=HOUR)
     with raises_code(errors.BINDING_OUT_OF_WINDOW):
         await _derive(graph, demo_bridge, ending, issued_at=now + HOUR,

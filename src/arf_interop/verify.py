@@ -160,6 +160,24 @@ class Verdict:
     proof was checked.
     """
 
+    chain: tuple[x509.Certificate, ...]
+    """The certificates the token carried in ``x5c``, leaf first."""
+
+    anchor: x509.Certificate
+    """The trust anchor the chain was validated against: one the caller supplied."""
+
+    typ: str
+    """The media type the protected header declared, one of :data:`CREDENTIAL_TYPES`."""
+
+    checks: tuple[str, ...]
+    """The checks that ran on this token, named from :data:`CHECKS` and in that order.
+
+    Built from the same calls and return values that decide the verdict, so it cannot list a
+    check that did not run (@kzjj3bkv). The conditional ones appear only when they did: the
+    thumbprint when the header carries ``x5t#S256``, revocation when a resolver was supplied,
+    issuer binding when the leaf names ``iss``, key binding when a KB-JWT was checked.
+    """
+
     caveats: tuple[Caveat, ...]
     """Every check that could not be performed, as ``w.`` codes from ``caveats.py``.
 
@@ -228,7 +246,7 @@ def verify_eaa(*, token: str, anchors, now: datetime.datetime,
     _demand_credential_type(header)
     chain = _chain(header)
     _check_thumbprint(header, chain[0])
-    _check_chain(chain, anchors=anchors, now=now)
+    anchor = _check_chain(chain, anchors=anchors, now=now)
     certificates_checked, standing = _check_certificates(
         chain, anchors=anchors, resolver=crl_resolver, now=now, strict=strict)
     payload = _check_signature(issuer_jwt, chain[0])
@@ -240,11 +258,29 @@ def verify_eaa(*, token: str, anchors, now: datetime.datetime,
     checked, unknown = _check_revocation(claims, anchors=anchors, now=now,
                                          resolver=status_resolver, strict=strict)
     noted = tuple(c for c in (unbound, unproven, unknown, standing) if c is not None)
+    ran = {"size-bound", "framing", "typ", "chain", "signature", "time-window",
+           "disclosure-digests"}
+    ran |= {name for name, did in (("x5t-thumbprint", header.get("x5t#S256") is not None),
+                                   ("certificate-revocation", certificates_checked),
+                                   ("issuer-binding", issuer_bound),
+                                   ("key-binding", bound),
+                                   ("status-list", checked)) if did}
     return Verdict(claims=claims, issuer=claims.get("iss"), certificate=chain[0],
                    certificates_checked=certificates_checked,
                    revocation_checked=checked, holder_bound=bound,
-                   issuer_bound=issuer_bound, caveats=noted)
+                   issuer_bound=issuer_bound, caveats=noted, chain=tuple(chain),
+                   anchor=anchor, typ=header["typ"],
+                   checks=tuple(name for name in CHECKS if name in ran))
 
+
+CHECKS = ("size-bound", "framing", "typ", "x5t-thumbprint", "chain", "certificate-revocation",
+          "signature", "time-window", "issuer-binding", "disclosure-digests", "key-binding",
+          "status-list")
+"""Every check :func:`verify_eaa` can run, in the order it runs them.
+
+The same closed vocabulary as bakobo/schema foreign-evidence's ``checks`` enum (@vho4mibp),
+held equal by a test, so an evidence record can only name a check this verifier performs.
+"""
 
 CREDENTIAL_TYPES = ("dc+sd-jwt", "vc+sd-jwt")
 """``dc+sd-jwt`` is draft-18's media type; ``vc+sd-jwt`` is what issuers predating the rename emit.
@@ -540,7 +576,7 @@ def _check_thumbprint(header: dict, leaf: x509.Certificate) -> None:
         raise errors.THUMBPRINT_MISMATCH()
 
 
-def _check_chain(chain, *, anchors, now: datetime.datetime) -> None:
+def _check_chain(chain, *, anchors, now: datetime.datetime) -> x509.Certificate:
     """Walk the chain to a trusted anchor, checking each link and each validity window.
 
     Checks that each certificate was signed by the next, that whoever did the signing was entitled
@@ -578,6 +614,9 @@ def _check_chain(chain, *, anchors, now: datetime.datetime) -> None:
         _demand_within_path_length(issuer, below=depth)
         _demand_names_permitted(issuer, signed=lower)
         _check_issued_by(lower, issuer)
+    # The last link's issuer is the anchor: the trusted certificate the top of the chain names,
+    # which is the chain's own last element when x5c carries the anchor.
+    return issuer
 
 
 def _demand_within_path_length(issuer: x509.Certificate, *, below: int) -> None:

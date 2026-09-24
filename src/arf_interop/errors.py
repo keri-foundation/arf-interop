@@ -775,3 +775,23 @@ BINDING_TIME_MALFORMED = ErrorCode(
     hint="The bindkey-private schema declares these as format date-time, but heti validates "
          "without a format checker, so a malformed value can arrive here and is refused by name.",
 )
+
+NO_CREDENTIAL_TYPE = ErrorCode(
+    "e.input.format.attestation.vct.f",
+    "That credential declares no type, so there is nothing to record it as.",
+    detail="The verified credential's vct is {found}, and an SD-JWT VC's vct is a non-empty "
+           "string.",
+    args=("found",),
+    hint="SD-JWT VC makes vct required. A foreign-evidence record names the credential's type, "
+         "so one without it is refused rather than recorded with a guess.",
+)
+
+ISSUER_MALFORMED = ErrorCode(
+    "e.input.format.attestation.iss.f",
+    "The credential's iss is present but is not an issuer name.",
+    detail="iss is {found}, and when present it must be a non-empty string.",
+    args=("found",),
+    hint="An absent iss is legal when x5c carries the issuer. A present but empty or non-string "
+         "one is not, and recording it as absent would hide what the credential actually said "
+         "(Copilot on #7).",
+)
