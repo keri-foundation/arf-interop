@@ -301,7 +301,7 @@ async def test_a_credential_without_vct_is_refused_with_a_code(reissuer, foreign
         await _record(reissuer, token=token, anchors=[foreign_issuer.anchor], now=SOON)
 
 
-def _hand_signed(foreign_issuer, header: dict) -> str:
+def _hand_signed(foreign_issuer, header: dict, claims: dict | None = None) -> str:
     """An SD-JWT whose protected header is exactly ``header``, which our signer would normalize."""
     import base64
 
@@ -311,7 +311,7 @@ def _hand_signed(foreign_issuer, header: dict) -> str:
 
     b64 = lambda raw: base64.urlsafe_b64encode(raw).rstrip(b"=").decode()  # noqa: E731
     payload = {"vct": "urn:example", "iat": int(ISSUED.timestamp()),
-               "exp": int(ISSUED.timestamp()) + 3600}
+               "exp": int(ISSUED.timestamp()) + 3600, **(claims or {})}
     signing_input = f"{b64(json.dumps(header).encode())}.{b64(json.dumps(payload).encode())}"
     r, s = decode_dss_signature(foreign_issuer.leaf_key.sign(signing_input.encode(),
                                                              ec.ECDSA(hashes.SHA256())))
@@ -330,3 +330,32 @@ def test_a_null_thumbprint_header_is_refused_before_any_check_is_recorded(foreig
                                           "x5t#S256": None})
     with raises_code(errors.BAD_SIGNATURE):
         verify_eaa(token=token, anchors=[foreign_issuer.anchor], now=SOON)
+
+
+
+@pytest.mark.parametrize("iss", ["", False, 0, [], None, {}, 42],
+                         ids=["empty", "false", "zero", "empty-list", "null", "object", "number"])
+async def test_an_iss_that_is_present_but_not_a_name_is_refused(reissuer, foreign_issuer, iss,
+                                                                raises_code):
+    """Copilot on #7: a falsey iss was dropped, so the record looked like one with no iss at all.
+    Present means it must be a non-empty string; only an absent iss is left out."""
+    from arf_interop.certs import x5c_values
+
+    token = _hand_signed(foreign_issuer, {"alg": "ES256", "typ": "dc+sd-jwt",
+                                          "x5c": x5c_values([foreign_issuer.leaf])},
+                         claims={"iss": iss})
+    spy = _Spy(reissuer.registry)
+    reissuer.registry = spy
+    with raises_code(errors.ISSUER_MALFORMED):
+        await _record(reissuer, token=token, anchors=[foreign_issuer.anchor], now=SOON)
+    assert spy.calls == 0
+
+
+async def test_an_absent_iss_is_simply_not_recorded(reissuer, foreign_issuer):
+    from arf_interop.certs import x5c_values
+
+    token = _hand_signed(foreign_issuer, {"alg": "ES256", "typ": "dc+sd-jwt",
+                                          "x5c": x5c_values([foreign_issuer.leaf])})
+    attributes = _attributes(await _record(reissuer, token=token,
+                                           anchors=[foreign_issuer.anchor], now=SOON))
+    assert "foreignIssuer" not in attributes

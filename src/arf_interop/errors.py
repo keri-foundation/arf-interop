@@ -785,3 +785,13 @@ NO_CREDENTIAL_TYPE = ErrorCode(
     hint="SD-JWT VC makes vct required. A foreign-evidence record names the credential's type, "
          "so one without it is refused rather than recorded with a guess.",
 )
+
+ISSUER_MALFORMED = ErrorCode(
+    "e.input.format.attestation.iss.f",
+    "The credential's iss is present but is not an issuer name.",
+    detail="iss is {found}, and when present it must be a non-empty string.",
+    args=("found",),
+    hint="An absent iss is legal when x5c carries the issuer. A present but empty or non-string "
+         "one is not, and recording it as absent would hide what the credential actually said "
+         "(Copilot on #7).",
+)

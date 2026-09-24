@@ -61,6 +61,7 @@ RAISED_BY = {
     "HOLDER_KEY_INVALID": "test_sedi_core.py",
     "POLICY_MISSING": "test_sedi_core.py",
     "NO_CREDENTIAL_TYPE": "test_inbound.py",
+    "ISSUER_MALFORMED": "test_inbound.py",
     "LEAF_KEY_UNSUPPORTED": "test_sedi_core.py",
     "NOT_A_BINDING": "test_sedi_core.py",
     "BINDING_AID_MISMATCH": "test_sedi_core.py",

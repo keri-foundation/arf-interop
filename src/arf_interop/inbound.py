@@ -53,6 +53,9 @@ async def record_foreign_evidence(*, token: str, anchors, now: datetime.datetime
     vct = verdict.claims.get("vct")
     if not (isinstance(vct, str) and vct):
         raise errors.NO_CREDENTIAL_TYPE(found=repr(vct))
+    # Present means named: an empty, null or non-string iss is refused, not recorded as absent.
+    if "iss" in verdict.claims and not (isinstance(verdict.issuer, str) and verdict.issuer):
+        raise errors.ISSUER_MALFORMED(found=repr(verdict.claims["iss"]))
 
     attributes = {
         "dt": now.isoformat(),
@@ -63,7 +66,7 @@ async def record_foreign_evidence(*, token: str, anchors, now: datetime.datetime
         "checks": _outcomes(verdict),
         "verifiedAt": now.isoformat(),
     }
-    if verdict.issuer:
+    if "iss" in verdict.claims:
         attributes["foreignIssuer"] = verdict.issuer
     return await registry.issue(schema=schema, attributes=attributes, issuee=issuee, rules=rules)
 
