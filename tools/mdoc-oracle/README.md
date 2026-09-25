@@ -10,11 +10,11 @@ npm ci --ignore-scripts        # needs Node 24, which runs oracle.ts by strippin
 cd ../.. && uv run pytest tests/test_sedi_mdoc.py
 ```
 
-CI runs it on every push, with `ARF_REQUIRE_MDOC_ORACLE=1` so the rows fail rather than skip if the install is missing. Locally they skip without `node_modules`.
+CI runs it wherever the workflow runs, on pushes to `main`, on pull requests and on manual dispatch, with `ARF_REQUIRE_MDOC_ORACLE=1` so the rows fail rather than skip if the install is missing. Locally they skip without `node_modules`.
 
 ## The contract
 
-One job on stdin, `{"issuerSigned": "<hex CBOR>", "trusted": ["<hex DER>"], "now": "<ISO 8601>"}`, one verdict on stdout. Exit `0` is acceptance, `1` a reasoned refusal, `2` the harness failing to reach a verdict: the same three-way contract as `tools/eu-oracle`. The refusal carries the library's own message, and the tests assert the reason as well as the exit code.
+One job on stdin, `{"issuerSigned": "<hex CBOR>", "trusted": ["<hex DER>"], "now": "<ISO 8601>"}`, one verdict on stdout. Exit `0` is acceptance, `1` a reasoned refusal, `2` the harness failing to reach a verdict: the same three-way contract as `tools/eu-oracle`. `IssuerSigned.verify` has no validity flag. It throws a `VerificationError` on any failed check and returns the trusted chain when it validates. So acceptance requires that non-empty chain, a refusal is exactly a `VerificationError` (reported with its failed check), and anything else, an unrecognised result included, is exit `2`. The tests assert the reason as well as the exit code.
 
 ## What it proves, and what is ours
 

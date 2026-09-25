@@ -104,6 +104,11 @@ async def verify_core_for_derivation(*, acdc: bytes, tel: bytes | None, far, bri
     # judging the binding against nothing would report the wrong obstacle.
     if not isinstance(section, dict):
         raise errors.COMPACT_ATTRIBUTES()
+    # The Core's own dates, strictly: both window dates must be disclosed, and every date present
+    # must be in Sam's form, so no truncation turns junk into a date (Codex on #8).
+    issued = core_date(section, "issuedDate", required=True)
+    expires = core_date(section, "expirationDate", required=True)
+    core_date(section, "birthDate", required=False)
     holder_key, valid_from, valid_until = await _verified_binding(
         bridge.lockbox, bindkey=bindkey, tel=bindkey_tel, holder=section.get("i"),
         recency=recency)
@@ -120,6 +125,9 @@ async def verify_core_for_derivation(*, acdc: bytes, tel: bytes | None, far, bri
     start = ceil_second(now)
     end = start + datetime.timedelta(seconds=int(lifetime.total_seconds()))
     _demand_inside(bridge.cert, now, end)
+    if now < issued or end > expires:
+        raise errors.CORE_NOT_IN_FORCE(start=now.isoformat(), end=end.isoformat(),
+                                       issued=issued.isoformat(), expires=expires.isoformat())
     if now < valid_from or end > valid_until:
         raise errors.BINDING_OUT_OF_WINDOW(start=now.isoformat(), end=end.isoformat(),
                                            valid_from=valid_from.isoformat(),
@@ -169,6 +177,36 @@ async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, polic
         holder_key=core.holder_key,
         claims={"evidence": [core.evidence]},
     )
+
+
+def core_date(section: dict, field: str, *, required: bool) -> datetime.datetime | None:
+    """A Core date as a UTC instant, parsed whole and strictly, or ``None`` when optional and absent.
+
+    Sam's schema gives each date as an RFC 3339 date-time whose time must be zero ("time MBZ",
+    keripy ec307cd74 tests/sedi/test_sedi.py:2179-2195). A value that is withheld, carries no
+    offset, has a non-zero time, or does not parse as a whole is refused rather than truncated.
+    """
+    block = section.get(field)
+    # An optional date may be withheld, compacted to its SAID, and is then simply absent.
+    if not required and (block is None or isinstance(block, str)):
+        return None
+    if not (isinstance(block, dict) and "value" in block):
+        raise errors.CORE_DATE_INVALID(field=field, value="withheld",
+                                       reason="it must be disclosed to bound the derivative")
+    text = block["value"]
+    try:
+        moment = datetime.datetime.fromisoformat(text) if isinstance(text, str) else None
+    except ValueError:
+        moment = None
+    if moment is None or "T" not in text:
+        raise errors.CORE_DATE_INVALID(field=field, value=repr(text),
+                                       reason="it is not an RFC 3339 date-time")
+    if moment.tzinfo is None or moment.utcoffset() is None:
+        raise errors.CORE_DATE_INVALID(field=field, value=repr(text), reason="it has no offset")
+    if moment.timetz().replace(tzinfo=None) != datetime.time(0):
+        raise errors.CORE_DATE_INVALID(field=field, value=repr(text),
+                                       reason="its time is not zero, as the schema requires")
+    return moment.astimezone(datetime.UTC)
 
 
 def claims_from_core(section) -> tuple[Disclosure, ...]:

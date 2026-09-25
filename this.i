@@ -573,3 +573,22 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         work to a caller-supplied context, so the context is upstream's own test context vendored
         verbatim, which keeps the chain and signature checks someone else's code. Both run in CI,
         unlike the EU oracle, whose JVM build stays manual (@ecnja3ub).
+        REVIEW OF #8 CLOSED FOUR GAPS, EACH A FAIL-OPEN, recorded here with the code.
+        The Core's own window now bounds every derivative, on the shared path, so both formats get
+        it: issuedDate and expirationDate must be disclosed, the clock reading may not precede the
+        issuance, and the end may not pass the expiry. That gap predated the mDoc and applied to the
+        SD-JWT too.
+        Every Core date is parsed whole, in Sam's form: an RFC 3339 date-time with an offset and the
+        time zero (keripy ec307cd74 test_sedi.py:2179-2195). A date-only string, one with no offset,
+        or one with junk after the date is refused, never sliced. Codex asked for a strict ISO date;
+        Sam's vectors are date-times, so a date-only rule would have refused every real Core.
+        The document signer and its IACA are held to their ISO profiles at derivation, not trusted
+        because demo-ca issued them. The DS carries the critical DS EKU and a critical
+        digitalSignature key usage, has no other critical extension, is issued by the configured
+        IACA and lives inside its window. The IACA is self-signed, a critical CA with pathLen 0,
+        keyCertSign and cRLSign, and has no other critical extension. A self-signed DS, or one from
+        another CA, over the right key is refused.
+        The @owf/mdoc oracle accepts only on positive evidence. IssuerSigned.verify has no validity
+        flag: it throws a VerificationError on any failed check and returns the trusted chain when
+        it validates. So acceptance is a non-empty chain, a refusal is exactly a VerificationError,
+        and anything else is a harness failure (exit 2), never a verdict.
