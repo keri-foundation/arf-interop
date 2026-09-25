@@ -22,6 +22,9 @@ dependencies = [
     "joserfc>=1.7.4",
     # X.509 for the x5c chain the EU expects, and the digests under it.
     "cryptography>=50",
+    # CBOR for the mDoc derivation (@graxmlag): IssuerSigned, the MSO and COSE_Sign1 are CBOR, and
+    # building them directly keeps the signature on the KeriSigner path rather than a library's key.
+    "cbor2>=5.6",
     # The shared error machinery. Every Bakobo error carries a stable symbolic code, and the
     # package refuses an illegal one where it is declared rather than where it is raised.
     "bakobo-errors @ git+https://github.com/bakobo/errors@cec417292463a6a4b9ff5485d2d01fb0eead100c",
@@ -44,6 +47,10 @@ dev = [
     # test_registry.py asserts globally and exactly the shape Hypothesis is for. None of the five
     # SD-JWT implementations read for this work uses it.
     "hypothesis>=6.100",
+    # The mDoc oracle (@graxmlag): an ISO 18013-5 verifier nobody here wrote, named in the summit's
+    # R7. Pinned exactly, because an oracle that silently changes between runs is not one. It never
+    # reads the MSO's validityInfo, which tests/test_sedi_mdoc.py records rather than hides.
+    "pymdoccbor==1.4.0",
     # The demo CA (bakobo/demo-ca), so the SEDI Core rows sign under a leaf issued by the same
     # profile code the summit uses rather than a look-alike built here. Dev-only: the mint takes
     # whatever certificate it is handed and never issues one. Private, so pinned by SSH like heti.

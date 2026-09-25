@@ -795,3 +795,15 @@ ISSUER_MALFORMED = ErrorCode(
          "one is not, and recording it as absent would hide what the credential actually said "
          "(Copilot on #7).",
 )
+
+# --- the mDoc derivation (@graxmlag) ---
+
+NOT_A_DOCUMENT_SIGNER = ErrorCode(
+    "e.input.format.certificate.ds.f",
+    "The signing certificate is not an ISO 18013-5 document signer.",
+    detail="The certificate {subject} does not carry the critical document-signer extended key "
+           "usage 1.0.18013.5.1.2.",
+    args=("subject",),
+    hint="An mDoc's MSO is signed under a document signer that chains to an IACA. demo-ca's "
+         "document_signer profile issues one over the reissuer AID's key; an SD-JWT leaf is not one.",
+)
