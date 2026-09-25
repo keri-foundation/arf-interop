@@ -239,6 +239,37 @@ def core_date(section: dict, field: str, *, required: bool) -> datetime.datetime
     return datetime.datetime(day.year, day.month, day.day, tzinfo=datetime.UTC)
 
 
+AGE_THRESHOLDS = (13, 16, 18, 21, 55, 65)
+"""Sam's thresholds (keripy test_cp_disclosure). The booleans are the reissuer's computation from
+the verified birth date, as of the signing date."""
+
+
+def age_on(born: datetime.date, on: datetime.date) -> int:
+    """Whole years from ``born`` to ``on``. A 29 February birthday arrives on 1 March in a non-leap
+    year, which is how the comparison of (month, day) pairs falls out."""
+    return on.year - born.year - ((on.month, on.day) < (born.month, born.day))
+
+
+def core_values(section: dict, fields, dates, signed_on: datetime.date) -> dict:
+    """The disclosed values of ``fields``, keyed by Core field name, for a leg to rename.
+
+    A date in ``dates`` is :func:`core_date`'s literal YYYY-MM-DD, never read after a zone
+    conversion. With a disclosed birth date come ``ageOver{N}`` for each of :data:`AGE_THRESHOLDS`,
+    as of ``signed_on``. One helper for every leg that re-encodes values, so the mDoc and the W3C
+    VC cannot disagree about a date or an age (Codex on #9).
+    """
+    values = {}
+    for field in fields:
+        block = section.get(field)
+        if isinstance(block, dict) and "value" in block:
+            values[field] = (core_date(section, field, required=True).date() if field in dates
+                             else block["value"])
+    if "birthDate" in values:
+        for threshold in AGE_THRESHOLDS:
+            values[f"ageOver{threshold}"] = age_on(values["birthDate"], signed_on) >= threshold
+    return values
+
+
 def claims_from_core(section) -> tuple[Disclosure, ...]:
     """Core's nested ``{d, u, value}`` blocks as disclosures, with fresh salts.
 

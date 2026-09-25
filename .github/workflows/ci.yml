@@ -74,11 +74,20 @@ jobs:
       - name: Install the @owf/mdoc oracle
         working-directory: tools/mdoc-oracle
         run: npm ci --ignore-scripts
-      # The W3C VC oracle (Digital Bazaar) runs in CI too; Spruce ssi is a local Rust build with an
-      # attestation CI ages out, as the EU oracle's is (this.i @i6ixxd5b).
+      # Both W3C VC oracles run in CI (this.i @i6ixxd5b): Digital Bazaar from npm, and Spruce ssi
+      # built from its locked Cargo.lock. The Spruce rows fail rather than skip without the binary.
       - name: Install the Digital Bazaar W3C VC oracle
         working-directory: tools/w3c-oracle-js
         run: npm ci --ignore-scripts
+      - name: Install Rust for the Spruce ssi oracle
+        uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+      - name: Cache the Spruce ssi oracle build
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: tools/w3c-oracle-ssi
+      - name: Build the Spruce ssi W3C VC oracle
+        working-directory: tools/w3c-oracle-ssi
+        run: cargo build --release --locked
       - name: Run tests (100% branch coverage gate)
         env:
           ARF_REQUIRE_MDOC_ORACLE: "1"

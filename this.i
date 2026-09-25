@@ -625,10 +625,9 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         an inline @context maps to schema.org where schema.org has them and to a demo vocabulary
         otherwise. Its validFrom and validUntil are the shared path's start and end, so every
         window applies as it does to iat/exp.
-        ORACLES. @digitalbazaar/vc through its own did:web driver, run in CI like the mDoc oracle,
-        and Spruce ssi through its own did:web resolver, run locally with a committed attestation
-        that CI ages out, like the EU oracle (@ecnja3ub), because it is a Rust build of several
-        minutes. Both must accept, refuse a tampered claim, and refuse after validUntil.
+        ORACLES. @digitalbazaar/vc through its own did:web driver and Spruce ssi through its own
+        did:web resolver, both run in CI; ssi is built there from its Cargo.lock and cached. Both
+        must accept, refuse a tampered claim, and refuse after validUntil.
         MEASURED WITH SPRUCE: validFrom is the signing instant rounded up to the whole second, the
         rounding the #6 and #8 reviews required so that no encoded start precedes a window it was
         checked against. It can therefore sit up to a second ahead of the clock, and ssi, which
@@ -641,3 +640,21 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         found the list container alone. pyld and jsonld.js canonicalize the RDF list identically and
         ssi does not, so the defect is inferred, not confirmed, to be ssi's. walked is a set,
         because the order of far nodes carries no meaning, and every other term was unaffected.
+        REVIEW OF #9 (Codex) CLOSED FIVE GAPS.
+        No bindkey window bounds this VC, by design: its holder binding is the subject, and the
+        subject is now fixed rather than taken from the caller. derive_sedi_core_w3c has no prefix
+        argument; the id is SUBJECT_PREFIX plus the a.i of the Core heti has just verified, which is
+        copy k's own holder AID, and an a.i that is not an AID is refused as CORE_UNTARGETED. Core
+        0.2.0 requires a.i but types it only as a string, so that case is reachable; an untargeted
+        Core fails the schema first. The Core's own window still bounds the VC on the shared path.
+        Values reach both the mDoc and the W3C VC through one helper, sedi.core_values: dates are
+        core_date's literal YYYY-MM-DD, and with a disclosed birth date come the six age booleans
+        as of the signing date. The W3C VC therefore carries the age booleans too, for parity with
+        the mDoc, as xsd:boolean terms in the demo vocabulary.
+        Each vendored context is pinned by the SHA-256 of its bytes, checked before
+        canonicalization, and a mismatch is CONTEXT_DIGEST_MISMATCH.
+        The did:web document must now be alsoKnownAs a did:webs of the facet's own AID, and its
+        method id must be exactly <did>#<key qb64>, as the design promised.
+        The Spruce rows fail rather than skip when the binary is absent, so CI builds ssi, and the
+        committed attestation went with that: CI now runs the oracle rather than trusting a record
+        that it ran. ARF_SKIP_SSI_ORACLE=1 skips those rows on a machine without the Rust build.

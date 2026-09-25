@@ -7,10 +7,10 @@
 ```sh
 cd tools/w3c-oracle-ssi
 cargo build --release          # several minutes the first time
-cd ../.. && uv run pytest tests/test_sedi_w3c.py
+cd ../.. && uv run pytest tests/test_sedi_w3c.py   # or ARF_SKIP_SSI_ORACLE=1 to skip these rows
 ```
 
-It is not built in CI, because the Rust build takes minutes on every run. Instead, a pass rewrites `attestation.json`, which is committed, and `test_the_spruce_attestation_has_not_gone_stale` fails once it is more than ninety days old. This is the EU oracle's pattern (`this.i` @ecnja3ub). Commit the attestation after a successful run.
+CI builds it from the committed `Cargo.lock` (`--locked`, cached between runs) and runs its rows. Without the binary they fail rather than skip, so CI cannot pass without ssi judging the credential. On a machine without the Rust build, set `ARF_SKIP_SSI_ORACLE=1` to skip them explicitly.
 
 Its resolver fetches did:web over plain HTTP for `localhost`, so the tests serve the issuer's did.json without TLS for this oracle.
 
