@@ -598,3 +598,34 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         flag: it throws a VerificationError on any failed check and returns the trusted chain when
         it validates. So acceptance is a non-empty chain, a refusal is exactly a VerificationError,
         and anything else is a harness failure (exit 2), never a verdict.
+    A SEDI Core also derives a W3C VC, signed under a plain did:web through the shared path = decision:
+      id: i6ixxd5b
+      why: >
+        Plan M8's third leg, and D4: a VCDM 2.0 credential secured with Data Integrity
+        eddsa-rdfc-2022 by the reissuer's Ed25519 AID key (D6). Its issuer is a plain did:web, not
+        the reissuer's did:webs alias, by Daniel's decision on 2026-09-25 (from the
+        interop spike): did:webs publishes relative verification-method ids and JsonWebKey, as its
+        spec requires, and both named verifiers refuse that (Digital Bazaar cannot match a relative
+        id; Spruce ssi accepts only Multikey for eddsa-rdfc-2022), while GLEIF's resolver
+        deep-compares did.json with the KEL-derived document, so did-webs cannot change. The
+        separate document carries one absolute Multikey method over the same Ed25519 key, says
+        alsoKnownAs the did:webs, and has its digest anchored in the reissuer's KEL, as every
+        certificate is (D2). The did:webs incompatibility itself is did-webs tick 37jh.
+        THE SHARED PATH GAINS A SIGNER, AND ITS HOLDER BINDING BECOMES OPTIONAL. It assumed an X.509
+        signer: P-256, anchored, with a validity window the derivative must fit. That becomes a
+        signer the path calls twice, once to check it before verifying the Core and once with the
+        derivative's start and end. The X.509 signer keeps exactly those checks. The did:web signer
+        checks that the document's one method is the facet's current Ed25519 key and that the
+        document's digest is anchored in the facet's KEL; a DID document has no window to fit.
+        The binding is optional because this leg binds differently: credentialSubject.id is the
+        holder's per-copy did:webs, the Core's own issuee (brief 7, D5), and a presentation proves
+        control of it. The private bindkey's P-256 key has no role in a W3C VC. The SD-JWT and mDoc
+        entry points still require the bindkey; only the W3C one omits it.
+        The credential carries the same Core claims and evidence as the other formats, under terms
+        an inline @context maps to schema.org where schema.org has them and to a demo vocabulary
+        otherwise. Its validFrom and validUntil are the shared path's start and end, so every
+        window applies as it does to iat/exp.
+        ORACLES. @digitalbazaar/vc through its own did:web driver, run in CI like the mDoc oracle,
+        and Spruce ssi through its own did:web resolver, run locally with a committed attestation
+        that CI ages out, like the EU oracle (@ecnja3ub), because it is a Rust build of several
+        minutes. Both must accept, refuse a tampered claim, and refuse after validUntil.
