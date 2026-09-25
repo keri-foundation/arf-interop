@@ -1,0 +1,15 @@
+{
+  "name": "arf-interop-w3c-oracle-js",
+  "private": true,
+  "type": "module",
+  "description": "Digital Bazaar's @digitalbazaar/vc as an outside verifier for arf-interop's derived W3C VC. See README.md.",
+  "engines": { "node": ">=24" },
+  "dependencies": {
+    "@digitalbazaar/vc": "7.3.0",
+    "@digitalbazaar/data-integrity": "2.5.0",
+    "@digitalbazaar/eddsa-rdfc-2022-cryptosuite": "1.3.0",
+    "@digitalbazaar/did-method-web": "1.0.1",
+    "@digitalbazaar/did-io": "2.2.0",
+    "@digitalbazaar/security-document-loader": "3.2.0"
+  }
+}

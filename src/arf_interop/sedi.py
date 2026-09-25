@@ -61,7 +61,8 @@ class VerifiedCore:
     section: dict
     """The Core's expanded attribute section, as heti accepted it."""
     holder_key: object
-    """The P-256 key the verified private bindkey declares (@owfbhhwv)."""
+    """The P-256 key the verified private bindkey declares (@owfbhhwv), or ``None`` when the
+    format binds the holder otherwise (@i6ixxd5b)."""
     issued_at: datetime.datetime
     """The whole-second UTC instant to encode as the derivative's start: iat, or validFrom/signed."""
     expires_at: datetime.datetime
@@ -70,15 +71,39 @@ class VerifiedCore:
     """The evidence claim both formats carry: the Core, its schema, the walked far nodes, the policy."""
 
 
-async def verify_core_for_derivation(*, acdc: bytes, tel: bytes | None, far, bridge, policy: str,
-                                     bindkey: bytes, bindkey_tel: bytes | None,
-                                     lifetime: datetime.timedelta, recency: float = RECENCY,
-                                     check_signer, clock=None) -> VerifiedCore:
-    """Everything a SEDI Core derivation verifies, in one place both formats call (@graxmlag).
+class X509Signer:
+    """A signer published as an X.509 certificate over the facet's P-256 key: the SD-JWT leaf or
+    the mDoc document signer (@graxmlag, @i6ixxd5b).
 
-    ``check_signer`` is the format's own check of ``bridge.cert``, the SD-JWT leaf's SAN or the
-    mDoc document signer's profile, run after the policy check and before the checks every signer
-    shares, so the order of refusals is the same for both formats.
+    ``check_profile`` is the format's own check of the certificate, the leaf's SAN or the DS
+    profile, run before the checks every certificate shares, so the order of refusals is the same
+    for both formats.
+    """
+
+    def __init__(self, cert, facet, check_profile):
+        self.cert, self._facet, self._check_profile = cert, facet, check_profile
+
+    def check(self) -> None:
+        self._check_profile(self.cert)
+        _demand_p256_leaf(self.cert)
+        governance = check_governance(facet=self._facet, cert=self.cert)
+        if not governance.anchored:
+            raise errors.LEAF_UNANCHORED(aid=governance.aid)
+
+    def fit(self, now: datetime.datetime, end: datetime.datetime) -> None:
+        _demand_inside(self.cert, now, end)
+
+
+async def verify_core_for_derivation(*, acdc: bytes, tel: bytes | None, far, lockbox, signer,
+                                     policy: str, lifetime: datetime.timedelta,
+                                     binding: tuple[bytes, bytes | None] | None,
+                                     recency: float = RECENCY, clock=None) -> VerifiedCore:
+    """Everything a SEDI Core derivation verifies, in one place every format calls (@graxmlag).
+
+    ``signer`` is checked before the Core is verified and fitted to the derivative's start and end
+    after the clock is read (@i6ixxd5b). ``binding`` is the holder's private bindkey and its
+    registry evidence, required by the SD-JWT and mDoc formats and ``None`` for the W3C VC, whose
+    subject is the holder's did:webs instead.
 
     There is no issued_at: ``clock`` (the system clock by default) is read once, after both
     credentials are verified and immediately before signing, and that reading rounded up to the
@@ -89,13 +114,9 @@ async def verify_core_for_derivation(*, acdc: bytes, tel: bytes | None, far, bri
     # evidence claim as though it named a policy.
     if not (isinstance(policy, str) and policy):
         raise errors.POLICY_MISSING()
-    check_signer(bridge.cert)
-    _demand_p256_leaf(bridge.cert)
-    governance = check_governance(facet=bridge.facet, cert=bridge.cert)
-    if not governance.anchored:
-        raise errors.LEAF_UNANCHORED(aid=governance.aid)
+    signer.check()
 
-    verdict = await bridge.lockbox.verify_acdc(acdc=acdc, tel=tel, recency=recency, far=far)
+    verdict = await lockbox.verify_acdc(acdc=acdc, tel=tel, recency=recency, far=far)
     if verdict.schema not in CORE_SCHEMAS:
         raise errors.NOT_SEDI_CORE(said=verdict.said, schema=verdict.schema,
                                    accepted=", ".join(CORE_SCHEMAS))
@@ -110,9 +131,9 @@ async def verify_core_for_derivation(*, acdc: bytes, tel: bytes | None, far, bri
     issued = core_date(section, "issuedDate", required=True)
     expires = core_date(section, "expirationDate", required=True)
     core_date(section, "birthDate", required=False)
-    holder_key, valid_from, valid_until = await _verified_binding(
-        bridge.lockbox, bindkey=bindkey, tel=bindkey_tel, holder=section.get("i"),
-        recency=recency)
+    if binding is not None:
+        holder_key, valid_from, valid_until = await _verified_binding(
+            lockbox, bindkey=binding[0], tel=binding[1], holder=section.get("i"), recency=recency)
 
     # One reading of the reissuer's clock, after every verification and just before signing,
     # converted to UTC at once so no later step does wall-clock arithmetic in a zone with DST or
@@ -125,11 +146,13 @@ async def verify_core_for_derivation(*, acdc: bytes, tel: bytes | None, far, bri
     now = now.astimezone(datetime.UTC)
     start = ceil_second(now)
     end = start + datetime.timedelta(seconds=int(lifetime.total_seconds()))
-    _demand_inside(bridge.cert, now, end)
+    signer.fit(now, end)
     if now < issued or end > expires:
         raise errors.CORE_NOT_IN_FORCE(start=now.isoformat(), end=end.isoformat(),
                                        issued=issued.isoformat(), expires=expires.isoformat())
-    if now < valid_from or end > valid_until:
+    if binding is None:
+        holder_key = None
+    elif now < valid_from or end > valid_until:
         raise errors.BINDING_OUT_OF_WINDOW(start=now.isoformat(), end=end.isoformat(),
                                            valid_from=valid_from.isoformat(),
                                            valid_until=valid_until.isoformat())
@@ -164,9 +187,10 @@ async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, polic
     """
     issuer = []
     core = await verify_core_for_derivation(
-        acdc=acdc, tel=tel, far=far, bridge=bridge, policy=policy, bindkey=bindkey,
-        bindkey_tel=bindkey_tel, lifetime=lifetime, recency=recency, clock=clock,
-        check_signer=lambda cert: issuer.append(_issuer_uri(cert)))
+        acdc=acdc, tel=tel, far=far, lockbox=bridge.lockbox, policy=policy,
+        binding=(bindkey, bindkey_tel), lifetime=lifetime, recency=recency, clock=clock,
+        signer=X509Signer(bridge.cert, bridge.facet,
+                          lambda cert: issuer.append(_issuer_uri(cert))))
     return mint_eaa(
         disclosures=claims_from_core(core.section),
         vct=vct,
@@ -213,6 +237,37 @@ def core_date(section: dict, field: str, *, required: bool) -> datetime.datetime
         raise errors.CORE_DATE_INVALID(field=field, value=repr(text),
                                        reason="its date is not a calendar date") from None
     return datetime.datetime(day.year, day.month, day.day, tzinfo=datetime.UTC)
+
+
+AGE_THRESHOLDS = (13, 16, 18, 21, 55, 65)
+"""Sam's thresholds (keripy test_cp_disclosure). The booleans are the reissuer's computation from
+the verified birth date, as of the signing date."""
+
+
+def age_on(born: datetime.date, on: datetime.date) -> int:
+    """Whole years from ``born`` to ``on``. A 29 February birthday arrives on 1 March in a non-leap
+    year, which is how the comparison of (month, day) pairs falls out."""
+    return on.year - born.year - ((on.month, on.day) < (born.month, born.day))
+
+
+def core_values(section: dict, fields, dates, signed_on: datetime.date) -> dict:
+    """The disclosed values of ``fields``, keyed by Core field name, for a leg to rename.
+
+    A date in ``dates`` is :func:`core_date`'s literal YYYY-MM-DD, never read after a zone
+    conversion. With a disclosed birth date come ``ageOver{N}`` for each of :data:`AGE_THRESHOLDS`,
+    as of ``signed_on``. One helper for every leg that re-encodes values, so the mDoc and the W3C
+    VC cannot disagree about a date or an age (Codex on #9).
+    """
+    values = {}
+    for field in fields:
+        block = section.get(field)
+        if isinstance(block, dict) and "value" in block:
+            values[field] = (core_date(section, field, required=True).date() if field in dates
+                             else block["value"])
+    if "birthDate" in values:
+        for threshold in AGE_THRESHOLDS:
+            values[f"ageOver{threshold}"] = age_on(values["birthDate"], signed_on) >= threshold
+    return values
 
 
 def claims_from_core(section) -> tuple[Disclosure, ...]:

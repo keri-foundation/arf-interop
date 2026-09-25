@@ -106,7 +106,7 @@ async def test_the_age_booleans_are_computed_as_of_the_signing_date(graph, lockb
     binding = await graph.issue_binding(valid_from=signed - HOUR, valid_until=signed + 3 * HOUR)
     _, mso, items, _ = _decoded(await _derive(graph, bridge, binding, clock=lambda: signed))
     assert mso["validityInfo"]["signed"] == sedi.ceil_second(signed)
-    assert mdoc.age_on(datetime.date(1990, 4, 1), sedi.ceil_second(signed).date()) == age
+    assert sedi.age_on(datetime.date(1990, 4, 1), sedi.ceil_second(signed).date()) == age
     for threshold in (13, 16, 18, 21, 55, 65):
         assert items[f"age_over_{threshold}"][0]["elementValue"] is (age >= threshold)
 
@@ -132,11 +132,11 @@ async def _ds_bridge_around(lockbox, moment):
 
 def test_age_on_counts_a_birthday_only_once_it_arrives():
     born = datetime.date(2008, 3, 1)
-    assert mdoc.age_on(born, datetime.date(2026, 2, 28)) == 17
-    assert mdoc.age_on(born, datetime.date(2026, 3, 1)) == 18
+    assert sedi.age_on(born, datetime.date(2026, 2, 28)) == 17
+    assert sedi.age_on(born, datetime.date(2026, 3, 1)) == 18
     leap = datetime.date(2008, 2, 29)
-    assert mdoc.age_on(leap, datetime.date(2026, 2, 28)) == 17
-    assert mdoc.age_on(leap, datetime.date(2026, 3, 1)) == 18
+    assert sedi.age_on(leap, datetime.date(2026, 2, 28)) == 17
+    assert sedi.age_on(leap, datetime.date(2026, 3, 1)) == 18
 
 
 async def test_a_withheld_birth_date_yields_no_birth_date_and_no_age_booleans(lockbox, ds_bridge):

@@ -845,3 +845,44 @@ IACA_NOT_A_ROOT = ErrorCode(
     hint="An IACA is self-signed, a CA with pathLenConstraint 0, and allows keyCertSign and cRLSign, "
          "each critical; demo-ca's iaca_root profile issues one.",
 )
+
+# --- the W3C VC derivation (@i6ixxd5b) ---
+
+DID_DOCUMENT_INVALID = ErrorCode(
+    "e.input.format.did.document.f",
+    "The issuer's DID document is not the plain did:web document this derivation signs under.",
+    detail="The DID document {reason}.",
+    args=("reason",),
+    hint="It must be a did:web document with exactly one Multikey method, id <did>#<key qb64>, over "
+         "the reissuer AID's current Ed25519 key, listed for assertionMethod, and alsoKnownAs a "
+         "did:webs of that AID; did_web_document builds one.",
+)
+
+DID_DOCUMENT_UNANCHORED = ErrorCode(
+    "e.proof.did.document.unanchored.f",
+    "The issuer's DID document has not been anchored in the reissuer's key history.",
+    detail="No event in {aid}'s KEL seals the digest {digest} of the DID document.",
+    args=("aid", "digest"),
+    hint="The document is root-attested like every certificate (D2): anchor_document writes its "
+         "digest into the reissuer's KEL before anything is signed under it.",
+)
+
+CORE_UNTARGETED = ErrorCode(
+    "e.input.missing.core.issuee.f",
+    "The SEDI Core names no holder AID, so a W3C VC has no subject to bind to.",
+    detail="The Core {said} gives {issuee} as its issuee, and a W3C VC's subject must be the "
+           "did:webs of an AID.",
+    args=("said", "issuee"),
+    hint="On the W3C leg the holder binding is the subject: the did:webs of the AID copy k was "
+         "issued to (@i6ixxd5b). An untargeted Core cannot supply one.",
+)
+
+CONTEXT_DIGEST_MISMATCH = ErrorCode(
+    "e.proof.context.digest.f",
+    "A vendored JSON-LD context does not match the digest it is pinned to.",
+    detail="The context for {url} has SHA-256 {actual}, and it is pinned to {expected}.",
+    args=("url", "expected", "actual"),
+    hint="A signature is over the canonical form a context produces, so an edited context changes "
+         "what is signed. Restore the file, or re-vendor it from its URL and update the pin in "
+         "w3c.CONTEXTS.",
+)

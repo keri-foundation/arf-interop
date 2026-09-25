@@ -23,7 +23,7 @@ from . import errors
 from .eaa import MAX_LIFETIME
 from .keri_signer import KeriSigner
 from .pipeline import RECENCY
-from .sedi import core_date, verify_core_for_derivation
+from .sedi import X509Signer, core_values, verify_core_for_derivation
 
 DOCTYPE = "com.bakobo.demo.sedi.identity.1"
 NAMESPACE = DOCTYPE
@@ -47,10 +47,6 @@ closed map, for the reason ``sedi.CORE_CLAIMS`` is one."""
 DATES = frozenset({"birthDate", "issuedDate", "expirationDate"})
 """Fields encoded as CBOR full-date (tag 1004), the form ISO 18013-5 gives these elements."""
 
-AGE_THRESHOLDS = (13, 16, 18, 21, 55, 65)
-"""Sam's thresholds (keripy test_cp_disclosure). The booleans are the reissuer's computation from
-the verified birth date, as of the signing date."""
-
 RANDOM_BYTES = 16
 """ISO 18013-5 asks for at least 16 bytes of randomness per IssuerSignedItem."""
 
@@ -68,9 +64,10 @@ async def derive_sedi_core_mdoc(*, acdc: bytes, tel: bytes | None, far, bridge, 
     if not (datetime.timedelta(0) < lifetime <= MAX_LIFETIME):
         raise errors.LIFETIME_OUT_OF_RANGE(lifetime=lifetime, ceiling=MAX_LIFETIME)
     core = await verify_core_for_derivation(
-        acdc=acdc, tel=tel, far=far, bridge=bridge, policy=policy, bindkey=bindkey,
-        bindkey_tel=bindkey_tel, lifetime=lifetime, recency=recency, clock=clock,
-        check_signer=lambda cert: _demand_document_signer(cert, bridge.root))
+        acdc=acdc, tel=tel, far=far, lockbox=bridge.lockbox, policy=policy,
+        binding=(bindkey, bindkey_tel), lifetime=lifetime, recency=recency, clock=clock,
+        signer=X509Signer(bridge.cert, bridge.facet,
+                          lambda cert: _demand_document_signer(cert, bridge.root)))
 
     items = _items(core.section, core.issued_at.date(), core.evidence)
     tagged = [cbor2.CBORTag(24, cbor2.dumps(item)) for item in items]
@@ -94,24 +91,10 @@ def device_response(issuer_signed: bytes) -> bytes:
         {"docType": DOCTYPE, "issuerSigned": cbor2.loads(issuer_signed)}]})
 
 
-def age_on(born: datetime.date, on: datetime.date) -> int:
-    """Whole years from ``born`` to ``on``. A 29 February birthday arrives on 1 March in a non-leap
-    year, which is how the comparison of (month, day) pairs falls out."""
-    return on.year - born.year - ((on.month, on.day) < (born.month, born.day))
-
-
 def _items(section: dict, signed_on: datetime.date, evidence: dict) -> list[dict]:
-    values = {}
-    for field, name in ELEMENTS.items():
-        block = section.get(field)
-        if isinstance(block, dict) and "value" in block:
-            # A date is parsed whole by the shared path's core_date, never sliced (Codex on #8).
-            values[name] = (core_date(section, field, required=True).date() if field in DATES
-                            else block["value"])
-    if "birth_date" in values:
-        born = values["birth_date"]
-        for threshold in AGE_THRESHOLDS:
-            values[f"age_over_{threshold}"] = age_on(born, signed_on) >= threshold
+    # Values come from the shared helper, which the W3C leg uses too (Codex on #8 and #9).
+    values = {ELEMENTS.get(field) or f"age_over_{field.removeprefix('ageOver')}": value
+              for field, value in core_values(section, ELEMENTS, DATES, signed_on).items()}
     values["evidence"] = evidence
     return [{"digestID": index, "random": secrets.token_bytes(RANDOM_BYTES),
              "elementIdentifier": name, "elementValue": value}

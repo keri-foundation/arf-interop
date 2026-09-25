@@ -598,3 +598,63 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         flag: it throws a VerificationError on any failed check and returns the trusted chain when
         it validates. So acceptance is a non-empty chain, a refusal is exactly a VerificationError,
         and anything else is a harness failure (exit 2), never a verdict.
+    A SEDI Core also derives a W3C VC, signed under a plain did:web through the shared path = decision:
+      id: i6ixxd5b
+      why: >
+        Plan M8's third leg, and D4: a VCDM 2.0 credential secured with Data Integrity
+        eddsa-rdfc-2022 by the reissuer's Ed25519 AID key (D6). Its issuer is a plain did:web, not
+        the reissuer's did:webs alias, by Daniel's decision on 2026-09-25 (from the
+        interop spike): did:webs publishes relative verification-method ids and JsonWebKey, as its
+        spec requires, and both named verifiers refuse that (Digital Bazaar cannot match a relative
+        id; Spruce ssi accepts only Multikey for eddsa-rdfc-2022), while GLEIF's resolver
+        deep-compares did.json with the KEL-derived document, so did-webs cannot change. The
+        separate document carries one absolute Multikey method over the same Ed25519 key, says
+        alsoKnownAs the did:webs, and has its digest anchored in the reissuer's KEL, as every
+        certificate is (D2). The did:webs incompatibility itself is did-webs tick 37jh.
+        THE SHARED PATH GAINS A SIGNER, AND ITS HOLDER BINDING BECOMES OPTIONAL. It assumed an X.509
+        signer: P-256, anchored, with a validity window the derivative must fit. That becomes a
+        signer the path calls twice, once to check it before verifying the Core and once with the
+        derivative's start and end. The X.509 signer keeps exactly those checks. The did:web signer
+        checks that the document's one method is the facet's current Ed25519 key and that the
+        document's digest is anchored in the facet's KEL; a DID document has no window to fit.
+        The binding is optional because this leg binds differently: credentialSubject.id is the
+        holder's per-copy did:webs, the Core's own issuee (brief 7, D5), and a presentation proves
+        control of it. The private bindkey's P-256 key has no role in a W3C VC. The SD-JWT and mDoc
+        entry points still require the bindkey; only the W3C one omits it.
+        The credential carries the same Core claims and evidence as the other formats, under terms
+        an inline @context maps to schema.org where schema.org has them and to a demo vocabulary
+        otherwise. Its validFrom and validUntil are the shared path's start and end, so every
+        window applies as it does to iat/exp.
+        ORACLES. @digitalbazaar/vc through its own did:web driver and Spruce ssi through its own
+        did:web resolver, both run in CI; ssi is built there from its Cargo.lock and cached. Both
+        must accept, refuse a tampered claim, and refuse after validUntil.
+        MEASURED WITH SPRUCE: validFrom is the signing instant rounded up to the whole second, the
+        rounding the #6 and #8 reviews required so that no encoded start precedes a window it was
+        checked against. It can therefore sit up to a second ahead of the clock, and ssi, which
+        allows no skew, refuses a credential presented within that second as premature. Kept, not
+        reverted: flooring would reopen the gap those reviews closed, and a holder receives a
+        credential after that second has passed. A test pins the property; the oracle rows wait
+        for validFrom as a holder would.
+        ALSO MEASURED WITH SPRUCE: with walked declared an @list, ssi 0.16.0 refused every genuine
+        credential with "invalid signature", while Digital Bazaar accepted it. Bisecting the context
+        found the list container alone. pyld and jsonld.js canonicalize the RDF list identically and
+        ssi does not, so the defect is inferred, not confirmed, to be ssi's. walked is a set,
+        because the order of far nodes carries no meaning, and every other term was unaffected.
+        REVIEW OF #9 (Codex) CLOSED FIVE GAPS.
+        No bindkey window bounds this VC, by design: its holder binding is the subject, and the
+        subject is now fixed rather than taken from the caller. derive_sedi_core_w3c has no prefix
+        argument; the id is SUBJECT_PREFIX plus the a.i of the Core heti has just verified, which is
+        copy k's own holder AID, and an a.i that is not an AID is refused as CORE_UNTARGETED. Core
+        0.2.0 requires a.i but types it only as a string, so that case is reachable; an untargeted
+        Core fails the schema first. The Core's own window still bounds the VC on the shared path.
+        Values reach both the mDoc and the W3C VC through one helper, sedi.core_values: dates are
+        core_date's literal YYYY-MM-DD, and with a disclosed birth date come the six age booleans
+        as of the signing date. The W3C VC therefore carries the age booleans too, for parity with
+        the mDoc, as xsd:boolean terms in the demo vocabulary.
+        Each vendored context is pinned by the SHA-256 of its bytes, checked before
+        canonicalization, and a mismatch is CONTEXT_DIGEST_MISMATCH.
+        The did:web document must now be alsoKnownAs a did:webs of the facet's own AID, and its
+        method id must be exactly <did>#<key qb64>, as the design promised.
+        The Spruce rows fail rather than skip when the binary is absent, so CI builds ssi, and the
+        committed attestation went with that: CI now runs the oracle rather than trusting a record
+        that it ran. ARF_SKIP_SSI_ORACLE=1 skips those rows on a machine without the Rust build.

@@ -102,7 +102,7 @@ class Graph:
     """Utah -> state issuer (agent credential); state issuer -> Guy (Core, I2I to the agent)."""
 
     @classmethod
-    async def issue(cls, lockbox, *, core_schema=CORE_0_2, attributes=None):
+    async def issue(cls, lockbox, *, core_schema=CORE_0_2, attributes=None, issuee="guy"):
         self = cls()
         self.lockbox = lockbox
         self.core_schema = lockbox.learn_schema(raw=core_schema)
@@ -117,7 +117,8 @@ class Graph:
         self.core_registry = await self.state.create_registry()
         blocks = attributes if attributes is not None else {k: _block(v) for k, v in GUY.items()}
         self.core = await self.core_registry.issue(
-            schema=self.core_schema, attributes=blocks, issuee=self.guy.aid,
+            schema=self.core_schema, attributes=blocks,
+            issuee=self.guy.aid if issuee == "guy" else issuee,
             edge={"utahAgent": {"n": _said(self.agent), "s": self.agency_schema, "o": "I2I"}},
             rules={"d": "", "l": ""}, compact_rules=True)
         return self

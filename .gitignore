@@ -33,3 +33,5 @@ tools/harvest/session.pkl
 
 # The mDoc oracle's dependencies; package-lock.json is tracked and CI runs npm ci.
 tools/mdoc-oracle/node_modules/
+tools/w3c-oracle-js/node_modules/
+tools/w3c-oracle-ssi/target/
