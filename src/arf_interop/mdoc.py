@@ -23,7 +23,7 @@ from . import errors
 from .eaa import MAX_LIFETIME
 from .keri_signer import KeriSigner
 from .pipeline import RECENCY
-from .sedi import core_date, verify_core_for_derivation
+from .sedi import X509Signer, core_date, verify_core_for_derivation
 
 DOCTYPE = "com.bakobo.demo.sedi.identity.1"
 NAMESPACE = DOCTYPE
@@ -68,9 +68,10 @@ async def derive_sedi_core_mdoc(*, acdc: bytes, tel: bytes | None, far, bridge, 
     if not (datetime.timedelta(0) < lifetime <= MAX_LIFETIME):
         raise errors.LIFETIME_OUT_OF_RANGE(lifetime=lifetime, ceiling=MAX_LIFETIME)
     core = await verify_core_for_derivation(
-        acdc=acdc, tel=tel, far=far, bridge=bridge, policy=policy, bindkey=bindkey,
-        bindkey_tel=bindkey_tel, lifetime=lifetime, recency=recency, clock=clock,
-        check_signer=lambda cert: _demand_document_signer(cert, bridge.root))
+        acdc=acdc, tel=tel, far=far, lockbox=bridge.lockbox, policy=policy,
+        binding=(bindkey, bindkey_tel), lifetime=lifetime, recency=recency, clock=clock,
+        signer=X509Signer(bridge.cert, bridge.facet,
+                          lambda cert: _demand_document_signer(cert, bridge.root)))
 
     items = _items(core.section, core.issued_at.date(), core.evidence)
     tagged = [cbor2.CBORTag(24, cbor2.dumps(item)) for item in items]

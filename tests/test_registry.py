@@ -65,6 +65,8 @@ RAISED_BY = {
     "CORE_NOT_IN_FORCE": "test_sedi_core.py",
     "DS_NOT_UNDER_IACA": "test_sedi_mdoc.py",
     "IACA_NOT_A_ROOT": "test_sedi_mdoc.py",
+    "DID_DOCUMENT_INVALID": "test_sedi_w3c.py",
+    "DID_DOCUMENT_UNANCHORED": "test_sedi_w3c.py",
     "NO_CREDENTIAL_TYPE": "test_inbound.py",
     "ISSUER_MALFORMED": "test_inbound.py",
     "LEAF_KEY_UNSUPPORTED": "test_sedi_core.py",

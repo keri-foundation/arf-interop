@@ -845,3 +845,23 @@ IACA_NOT_A_ROOT = ErrorCode(
     hint="An IACA is self-signed, a CA with pathLenConstraint 0, and allows keyCertSign and cRLSign, "
          "each critical; demo-ca's iaca_root profile issues one.",
 )
+
+# --- the W3C VC derivation (@i6ixxd5b) ---
+
+DID_DOCUMENT_INVALID = ErrorCode(
+    "e.input.format.did.document.f",
+    "The issuer's DID document is not the plain did:web document this derivation signs under.",
+    detail="The DID document {reason}.",
+    args=("reason",),
+    hint="It must be a did:web document with exactly one absolute Multikey method over the "
+         "reissuer AID's current Ed25519 key, listed for assertionMethod; did_web_document builds one.",
+)
+
+DID_DOCUMENT_UNANCHORED = ErrorCode(
+    "e.proof.did.document.unanchored.f",
+    "The issuer's DID document has not been anchored in the reissuer's key history.",
+    detail="No event in {aid}'s KEL seals the digest {digest} of the DID document.",
+    args=("aid", "digest"),
+    hint="The document is root-attested like every certificate (D2): anchor_document writes its "
+         "digest into the reissuer's KEL before anything is signed under it.",
+)
