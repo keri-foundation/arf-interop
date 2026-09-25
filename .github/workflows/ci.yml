@@ -61,5 +61,18 @@ jobs:
           enable-cache: true
       - name: Sync dependencies
         run: uv sync --frozen
+      # The mDoc oracle (@owf/mdoc) runs in CI, unlike the EU oracle's JVM build (this.i @graxmlag),
+      # and ARF_REQUIRE_MDOC_ORACLE turns its skip into a failure so it cannot silently not run.
+      - name: Install Node for the mDoc oracle
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: tools/mdoc-oracle/package-lock.json
+      - name: Install the @owf/mdoc oracle
+        working-directory: tools/mdoc-oracle
+        run: npm ci --ignore-scripts
       - name: Run tests (100% branch coverage gate)
+        env:
+          ARF_REQUIRE_MDOC_ORACLE: "1"
         run: uv run pytest
