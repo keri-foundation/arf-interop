@@ -68,11 +68,19 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-          cache-dependency-path: tools/mdoc-oracle/package-lock.json
+          cache-dependency-path: |
+            tools/mdoc-oracle/package-lock.json
+            tools/w3c-oracle-js/package-lock.json
       - name: Install the @owf/mdoc oracle
         working-directory: tools/mdoc-oracle
+        run: npm ci --ignore-scripts
+      # The W3C VC oracle (Digital Bazaar) runs in CI too; Spruce ssi is a local Rust build with an
+      # attestation CI ages out, as the EU oracle's is (this.i @i6ixxd5b).
+      - name: Install the Digital Bazaar W3C VC oracle
+        working-directory: tools/w3c-oracle-js
         run: npm ci --ignore-scripts
       - name: Run tests (100% branch coverage gate)
         env:
           ARF_REQUIRE_MDOC_ORACLE: "1"
+          ARF_REQUIRE_W3C_ORACLE: "1"
         run: uv run pytest
