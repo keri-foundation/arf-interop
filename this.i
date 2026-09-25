@@ -536,3 +536,40 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         ACDC, because the verifier's refusal propagates before anything is issued, as the
         outbound pipeline does. Tradeoff: the check names become a vocabulary shared with a schema
         in another repo, and a test holds the two equal.
+    A SEDI Core also derives an mDoc, through the same verification and time path = decision:
+      id: graxmlag
+      why: >
+        Plan M8's mDoc leg. The SD-JWT derivation already verifies the Core and the private bindkey
+        through heti and dates the result by one reading of the reissuer's clock (@ozm3bqrv,
+        @owfbhhwv). That path now lives in one place both formats call, rather than in a copy. A
+        second copy of the time handling would reintroduce, one at a time, the four review rounds
+        of defects it took to get right. Only the encoding differs: an ISO 18013-5 IssuerSigned whose
+        MSO is signed COSE_Sign1 ES256 by the reissuer AID's own P-256 key through KeriSigner, under
+        a demo-ca document signer that certifies that key and whose digest is anchored in the
+        reissuer's KEL. That is D2's leaf-governed posture, applied to the DS exactly as to the
+        SD-JWT leaf.
+        DOCTYPE com.bakobo.demo.sedi.identity.1, WITH A NAMESPACE OF THE SAME NAME. D3 forbids the
+        mDL doctype and any Utah issuing authority, because Bakobo cannot be an mDL IACA. The name
+        is reverse-DNS like ISO's, says demo as every summit artifact does (D1), and is versioned.
+        Measured: Multipaz Identity Reader at 0565229 requests only the mDL and ISO 23220 Photo ID
+        doctypes from three hard-coded queries, so it cannot request this doctype without a code
+        change. That is the condition under which D3 falls back to Photo ID, and the fallback is
+        Daniel's call rather than this code's.
+        ELEMENTS. Core's claims take ISO 18013-5 element names where one exists (given_name,
+        family_name, birth_date, portrait is withheld because Core carries only its SAID, so it is
+        facial_image_proof here), plus age_over_NN booleans for Sam's thresholds 13, 16, 18, 21, 55
+        and 65 (keripy test_cp_disclosure). Those booleans are the reissuer's computation from the
+        verified birthDate as of the signing instant, not the State's assertion, and the evidence
+        element says the source was the verified Core under the named policy. Every element is
+        separately digested, so the holder discloses an age boolean without the birth date.
+        deviceKey is the key the verified private bindkey declares (D5). validityInfo's signed,
+        validFrom and validUntil are the iat and exp the shared path computed, so the mDoc is checked
+        against the Core, the binding and the DS window exactly as the SD-JWT is.
+        ORACLES. pyMDOC-CBOR and @owf/mdoc, both named in R7. Measured, not assumed: pyMDOC-CBOR 1.4.0
+        checks the chain to the trusted root, the DS certificate's own validity, the signature and
+        the element digests, but never reads the MSO's validityInfo, so it cannot refuse an mDoc
+        after validUntil. Its expiry row asserts that gap rather than hiding it, and @owf/mdoc,
+        which does check validUntil, carries the expiry falsifier. @owf/mdoc delegates COSE and X.509
+        work to a caller-supplied context, so the context is upstream's own test context vendored
+        verbatim, which keeps the chain and signature checks someone else's code. Both run in CI,
+        unlike the EU oracle, whose JVM build stays manual (@ecnja3ub).
