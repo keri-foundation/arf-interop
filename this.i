@@ -629,3 +629,15 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         and Spruce ssi through its own did:web resolver, run locally with a committed attestation
         that CI ages out, like the EU oracle (@ecnja3ub), because it is a Rust build of several
         minutes. Both must accept, refuse a tampered claim, and refuse after validUntil.
+        MEASURED WITH SPRUCE: validFrom is the signing instant rounded up to the whole second, the
+        rounding the #6 and #8 reviews required so that no encoded start precedes a window it was
+        checked against. It can therefore sit up to a second ahead of the clock, and ssi, which
+        allows no skew, refuses a credential presented within that second as premature. Kept, not
+        reverted: flooring would reopen the gap those reviews closed, and a holder receives a
+        credential after that second has passed. A test pins the property; the oracle rows wait
+        for validFrom as a holder would.
+        ALSO MEASURED WITH SPRUCE: with walked declared an @list, ssi 0.16.0 refused every genuine
+        credential with "invalid signature", while Digital Bazaar accepted it. Bisecting the context
+        found the list container alone. pyld and jsonld.js canonicalize the RDF list identically and
+        ssi does not, so the defect is inferred, not confirmed, to be ssi's. walked is a set,
+        because the order of far nodes carries no meaning, and every other term was unaffected.
