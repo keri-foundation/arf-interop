@@ -381,7 +381,11 @@ async def test_a_junk_birth_date_derives_no_mdoc(lockbox, ds_bridge, raises_code
 # --- the document signer must chain to the configured IACA (Codex on #8) ---
 
 def _cert(*, subject_key, issuer_key, issuer_name=None, name="DEMO DS", ca=False, eku=True,
-          ku_digital=True, ku_critical=True, extra_critical=None, path_length=0, days=5):
+          ku_digital=None, ku_cert_sign=None, ku_critical=True, extra_critical=None, path_length=0,
+          days=5, basic_ca_false=False):
+    """A certificate whose every profile-relevant field is set independently, so a CA can carry a
+    signing key usage and a non-CA can carry keyCertSign (Codex on #8: the old helper tied
+    digitalSignature to not-CA and so could not build a CA posing as a document signer)."""
     from cryptography.x509.oid import NameOID
 
     subject = x509.Name([x509.NameAttribute(NameOID.COUNTRY_NAME, "US"),
@@ -391,12 +395,17 @@ def _cert(*, subject_key, issuer_key, issuer_name=None, name="DEMO DS", ca=False
                .issuer_name(issuer_name or subject).public_key(subject_key)
                .serial_number(x509.random_serial_number()).not_valid_before(now)
                .not_valid_after(now + datetime.timedelta(days=days)))
+    digital = (not ca) if ku_digital is None else ku_digital
+    cert_sign = ca if ku_cert_sign is None else ku_cert_sign
     builder = builder.add_extension(x509.KeyUsage(
-        digital_signature=ku_digital and not ca, content_commitment=False, key_encipherment=False,
-        data_encipherment=False, key_agreement=False, key_cert_sign=ca, crl_sign=ca,
+        digital_signature=digital, content_commitment=False, key_encipherment=False,
+        data_encipherment=False, key_agreement=False, key_cert_sign=cert_sign, crl_sign=cert_sign,
         encipher_only=False, decipher_only=False), critical=ku_critical)
     if ca:
         builder = builder.add_extension(x509.BasicConstraints(ca=True, path_length=path_length),
+                                        critical=True)
+    elif basic_ca_false:
+        builder = builder.add_extension(x509.BasicConstraints(ca=False, path_length=None),
                                         critical=True)
     if eku:
         builder = builder.add_extension(x509.ExtendedKeyUsage([mdoc.DS_EKU]), critical=True)
@@ -526,3 +535,39 @@ async def test_an_owf_refusal_names_the_check_that_failed(graph, ds_bridge, hold
     tampered = _tamper_first_element(await _derive(graph, ds_bridge, holder), "Mallory")
     code, verdict = _owf(tampered, ds_bridge.root, _now())
     assert code == 1 and verdict["check"] and verdict["category"] == "DATA_INTEGRITY"
+
+
+
+@pytest.mark.parametrize("variant", ["ca-with-signing-and-eku", "non-ca-with-keycertsign"])
+async def test_a_certificate_that_can_certify_is_not_a_document_signer(graph, lockbox, holder,
+                                                                      variant, raises_code):
+    """Codex on #8: a CA certificate with digitalSignature, keyCertSign and the DS EKU passed.
+    A document signer signs MSOs and nothing else."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    iaca = _cert(subject_key=key.public_key(), issuer_key=key, name="DEMO IACA", ca=True,
+                 eku=False, days=30)
+    options = {"ca-with-signing-and-eku": {"ca": True, "ku_digital": True, "path_length": None},
+               "non-ca-with-keycertsign": {"ku_cert_sign": True}}[variant]
+    bridge = await _bridge_with(
+        lockbox, lambda sk: _cert(subject_key=sk, issuer_key=key, issuer_name=iaca.subject,
+                                  **options), iaca)
+    with raises_code(errors.NOT_A_DOCUMENT_SIGNER):
+        await _derive(graph, bridge, holder)
+
+
+async def test_a_document_signer_saying_ca_false_is_accepted(graph, lockbox, holder):
+    """basicConstraints is optional in Annex B's DS profile, and demo-ca omits it; when present it
+    must say ca=False, and then it is accepted."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    iaca = _cert(subject_key=key.public_key(), issuer_key=key, name="DEMO IACA", ca=True,
+                 eku=False, days=30)
+    bridge = await _bridge_with(
+        lockbox, lambda sk: _cert(subject_key=sk, issuer_key=key, issuer_name=iaca.subject,
+                                  basic_ca_false=True), iaca)
+    assert _pymdoc(await _derive(graph, bridge, holder)).verify(trusted_root_certs=[iaca]) is True
+
+
+async def test_the_birth_date_element_is_the_literal_date(graph, ds_bridge, holder):
+    """Taken from the literal YYYY-MM-DD, never after a zone conversion (Codex on #8)."""
+    _, _, items, _ = _decoded(await _derive(graph, ds_bridge, holder))
+    assert items["birth_date"][0]["elementValue"] == datetime.date(1990, 4, 1)

@@ -952,10 +952,14 @@ async def test_a_derivative_may_not_outlive_the_core(lockbox, demo_bridge, raise
 
 
 @pytest.mark.parametrize("field", ["issuedDate", "expirationDate"])
-@pytest.mark.parametrize("value", [None, "2020-08-22", "2020-08-22T00:00:00", "2020-08-22junk",
-                                   "2020-08-22T12:00:00+00:00", "not a date"],
-                         ids=["withheld", "date-only", "naive", "junk", "time-not-zero",
-                              "prose"])
+@pytest.mark.parametrize("value", [
+    None, "2020-08-22", "2020-08-22T00:00:00", "2020-08-22junk", "2020-08-22T12:00:00+00:00",
+    "not a date", "2020-08-22T00:00:00.0000001+00:00", "2020-W34-6T00:00:00+00:00",
+    "2020-08-22T00:00:00+05:00", "2020-08-22T00:00:00Z", "2020-02-30T00:00:00+00:00",
+    "2020-08-22T00:00:00.000000+00:00 ",
+], ids=["withheld", "date-only", "naive", "junk", "time-not-zero", "prose",
+        "seven-digit-fraction", "week-date", "plus-five-midnight", "zulu", "no-such-day",
+        "trailing-space"])
 async def test_the_cores_dates_must_be_present_and_in_sams_form(lockbox, demo_bridge, field,
                                                                 value, raises_code):
     """Present, an RFC 3339 date-time with an offset, and the time zero, as Sam's schema says."""
@@ -965,11 +969,22 @@ async def test_the_cores_dates_must_be_present_and_in_sams_form(lockbox, demo_br
 
 
 @pytest.mark.parametrize("value", ["2008-03-01junk", "2008-03-01", "2008-03-01T00:00:00",
-                                   "2008-03-01T08:00:00+00:00"],
-                         ids=["junk", "date-only", "naive", "time-not-zero"])
+                                   "2008-03-01T08:00:00+00:00", "2008-03-01T00:00:00.0000001+00:00",
+                                   "2008-W09-6T00:00:00+00:00", "1990-04-01T00:00:00+05:00"],
+                         ids=["junk", "date-only", "naive", "time-not-zero",
+                              "seven-digit-fraction", "week-date", "plus-five-midnight"])
 async def test_a_birth_date_not_in_sams_form_derives_nothing(lockbox, demo_bridge, value,
                                                              raises_code):
     """Codex on #8: [:10] turned '2008-03-01junk' into a birth date that drove the age booleans."""
     graph = await Graph.issue(lockbox, attributes=_core_with(birthDate=value))
     with raises_code(errors.CORE_DATE_INVALID):
         await _derive(graph, demo_bridge, await graph.issue_binding())
+
+
+
+@pytest.mark.parametrize("fraction", ["", ".0", ".000000", ".000000000"])
+def test_an_all_zero_fraction_of_any_length_is_sams_form(fraction):
+    """'time MBZ': the fraction may be absent or any run of zeros; the date is the literal one."""
+    moment = sedi.core_date({"issuedDate": {"value": f"2020-08-22T00:00:00{fraction}+00:00"}},
+                            "issuedDate", required=True)
+    assert moment == datetime.datetime(2020, 8, 22, tzinfo=datetime.UTC)

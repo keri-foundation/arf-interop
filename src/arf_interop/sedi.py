@@ -9,6 +9,7 @@ these claims, having verified the named Core under the named policy (R5).
 from __future__ import annotations
 
 import datetime
+import re
 from dataclasses import dataclass
 
 from cryptography import x509
@@ -179,12 +180,19 @@ async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, polic
     )
 
 
-def core_date(section: dict, field: str, *, required: bool) -> datetime.datetime | None:
-    """A Core date as a UTC instant, parsed whole and strictly, or ``None`` when optional and absent.
+CORE_DATE = re.compile(r"(\d{4}-\d{2}-\d{2})T00:00:00(?:\.0+)?\+00:00")
+"""Sam's date form, matched literally: RFC 3339 with the time textually zero ("time MBZ") and the
+offset +00:00, the only one his vectors use (keripy ec307cd74 tests/sedi/test_sedi.py:2179-2195).
+Matched as text because fromisoformat truncates a seven-digit fraction, accepts week dates, and a
+conversion to UTC would move a non-zero offset's midnight onto the previous day (Codex on #8)."""
 
-    Sam's schema gives each date as an RFC 3339 date-time whose time must be zero ("time MBZ",
-    keripy ec307cd74 tests/sedi/test_sedi.py:2179-2195). A value that is withheld, carries no
-    offset, has a non-zero time, or does not parse as a whole is refused rather than truncated.
+
+def core_date(section: dict, field: str, *, required: bool) -> datetime.datetime | None:
+    """A Core date as the UTC midnight of its literal date, or ``None`` when optional and absent.
+
+    The value must match :data:`CORE_DATE` in full, and its YYYY-MM-DD must be a real calendar
+    date; the date is read from that literal prefix and never after a zone conversion. A withheld
+    required date, or anything else, is refused rather than coerced.
     """
     block = section.get(field)
     # An optional date may be withheld, compacted to its SAID, and is then simply absent.
@@ -194,19 +202,17 @@ def core_date(section: dict, field: str, *, required: bool) -> datetime.datetime
         raise errors.CORE_DATE_INVALID(field=field, value="withheld",
                                        reason="it must be disclosed to bound the derivative")
     text = block["value"]
+    match = CORE_DATE.fullmatch(text) if isinstance(text, str) else None
+    if match is None:
+        raise errors.CORE_DATE_INVALID(
+            field=field, value=repr(text),
+            reason="it is not an RFC 3339 date-time with a zero time and the offset +00:00")
     try:
-        moment = datetime.datetime.fromisoformat(text) if isinstance(text, str) else None
+        day = datetime.date.fromisoformat(match.group(1))
     except ValueError:
-        moment = None
-    if moment is None or "T" not in text:
         raise errors.CORE_DATE_INVALID(field=field, value=repr(text),
-                                       reason="it is not an RFC 3339 date-time")
-    if moment.tzinfo is None or moment.utcoffset() is None:
-        raise errors.CORE_DATE_INVALID(field=field, value=repr(text), reason="it has no offset")
-    if moment.timetz().replace(tzinfo=None) != datetime.time(0):
-        raise errors.CORE_DATE_INVALID(field=field, value=repr(text),
-                                       reason="its time is not zero, as the schema requires")
-    return moment.astimezone(datetime.UTC)
+                                       reason="its date is not a calendar date") from None
+    return datetime.datetime(day.year, day.month, day.day, tzinfo=datetime.UTC)
 
 
 def claims_from_core(section) -> tuple[Disclosure, ...]:

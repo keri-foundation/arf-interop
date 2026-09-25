@@ -159,8 +159,18 @@ def _demand_document_signer(cert: x509.Certificate, iaca: x509.Certificate) -> N
         key_usage = cert.extensions.get_extension_for_class(x509.KeyUsage)
     except x509.ExtensionNotFound:
         raise errors.NOT_A_DOCUMENT_SIGNER(subject=subject) from None
+    try:
+        constraints = cert.extensions.get_extension_for_class(x509.BasicConstraints).value
+    except x509.ExtensionNotFound:
+        # Annex B's DS profile does not list basicConstraints, and demo-ca's DS omits it, so
+        # absence is allowed; when present it must say this is not a CA.
+        constraints = None
     if not (usage.critical and DS_EKU in usage.value and key_usage.critical
-            and key_usage.value.digital_signature and critical <= DS_CRITICAL):
+            and key_usage.value.digital_signature and not key_usage.value.key_cert_sign
+            and not key_usage.value.crl_sign and critical <= DS_CRITICAL
+            and (constraints is None or constraints.ca is False)):
+        # A document signer signs MSOs and nothing else: a certificate that can certify, or says
+        # it is a CA, is refused even with the DS EKU (Codex on #8).
         raise errors.NOT_A_DOCUMENT_SIGNER(subject=subject)
     try:
         cert.verify_directly_issued_by(iaca)

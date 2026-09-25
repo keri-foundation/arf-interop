@@ -578,14 +578,20 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         it: issuedDate and expirationDate must be disclosed, the clock reading may not precede the
         issuance, and the end may not pass the expiry. That gap predated the mDoc and applied to the
         SD-JWT too.
-        Every Core date is parsed whole, in Sam's form: an RFC 3339 date-time with an offset and the
-        time zero (keripy ec307cd74 test_sedi.py:2179-2195). A date-only string, one with no offset,
-        or one with junk after the date is refused, never sliced. Codex asked for a strict ISO date;
-        Sam's vectors are date-times, so a date-only rule would have refused every real Core.
+        Every Core date is matched as text against Sam's form: YYYY-MM-DD, then T00:00:00 with an
+        optional all-zero fraction, then +00:00, the only offset his vectors use (keripy ec307cd74
+        test_sedi.py:2179-2195). The date is the literal prefix, never read after a zone
+        conversion. Codex asked first for a strict ISO date; Sam's vectors are date-times, so a
+        date-only rule would have refused every real Core. The re-review then showed fromisoformat
+        truncating a seven-digit fraction to zero and accepting week dates, and a conversion to UTC
+        moving +05:00 midnight onto the previous day, so parsing gave way to a literal match. Any
+        other offset is refused rather than given a literal date, because no vector uses one.
         The document signer and its IACA are held to their ISO profiles at derivation, not trusted
         because demo-ca issued them. The DS carries the critical DS EKU and a critical
-        digitalSignature key usage, has no other critical extension, is issued by the configured
-        IACA and lives inside its window. The IACA is self-signed, a critical CA with pathLen 0,
+        digitalSignature key usage without keyCertSign or cRLSign, says ca=False if it carries
+        basicConstraints at all (Annex B lists none, and demo-ca's DS omits it), has no other
+        critical extension, is issued by the configured IACA and lives inside its window, so a CA
+        certificate with the DS EKU is still refused. The IACA is self-signed, a critical CA with pathLen 0,
         keyCertSign and cRLSign, and has no other critical extension. A self-signed DS, or one from
         another CA, over the right key is refused.
         The @owf/mdoc oracle accepts only on positive evidence. IssuerSigned.verify has no validity
