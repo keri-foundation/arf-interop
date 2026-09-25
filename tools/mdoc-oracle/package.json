@@ -1,0 +1,19 @@
+{
+  "name": "arf-interop-mdoc-oracle",
+  "private": true,
+  "type": "module",
+  "description": "@owf/mdoc as an outside verifier for arf-interop's derived mDoc. See README.md.",
+  "engines": { "node": ">=24" },
+  "dependencies": {
+    "@owf/mdoc": "0.8.0",
+    "@owf/cose": "0.4.0",
+    "@owf/identity-common": "0.4.0",
+    "@noble/curves": "^2.4.0",
+    "@noble/hashes": "^2.4.0",
+    "@panva/hkdf": "^1.2.1",
+    "@peculiar/x509": "^2.1.0",
+    "hpke": "^1.1.7",
+    "jose": "^6.2.12",
+    "reflect-metadata": "^0.2.2"
+  }
+}

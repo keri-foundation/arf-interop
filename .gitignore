@@ -30,3 +30,6 @@ tools/harvest/session.pkl
 # wrapper jar and properties ARE tracked: they pin which Gradle runs, and a harness that fetches
 # an unpinned build tool is not reproducible.
 .gradle/
+
+# The mDoc oracle's dependencies; package-lock.json is tracked and CI runs npm ci.
+tools/mdoc-oracle/node_modules/

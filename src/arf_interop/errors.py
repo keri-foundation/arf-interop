@@ -795,3 +795,53 @@ ISSUER_MALFORMED = ErrorCode(
          "one is not, and recording it as absent would hide what the credential actually said "
          "(Copilot on #7).",
 )
+
+# --- the mDoc derivation (@graxmlag) ---
+
+NOT_A_DOCUMENT_SIGNER = ErrorCode(
+    "e.input.format.certificate.ds.f",
+    "The signing certificate is not an ISO 18013-5 document signer.",
+    detail="The certificate {subject} does not carry the critical document-signer extended key "
+           "usage 1.0.18013.5.1.2.",
+    args=("subject",),
+    hint="An mDoc's MSO is signed under a document signer that chains to an IACA. demo-ca's "
+         "document_signer profile issues one over the reissuer AID's key; an SD-JWT leaf is not one.",
+)
+
+CORE_DATE_INVALID = ErrorCode(
+    "e.input.format.acdc.core.date.f",
+    "A date in the SEDI Core is missing or not in the form its schema gives.",
+    detail="The Core's {field} is {value}: {reason}.",
+    args=("field", "value", "reason"),
+    hint="Sam's schema gives each date as an RFC 3339 date-time with an offset and the time zero "
+         "('time MBZ'), e.g. 2002-08-22T00:00:00.000000+00:00. issuedDate and expirationDate must "
+         "be disclosed, because they bound every derivative (Codex on #8).",
+)
+
+CORE_NOT_IN_FORCE = ErrorCode(
+    "e.proof.core.window.f",
+    "The derivative would fall outside the SEDI Core's own validity.",
+    detail="The derivative would run from {start} to {end}, and the Core holds from {issued} to "
+           "{expires}.",
+    args=("start", "end", "issued", "expires"),
+    hint="A derivative may not start before the Core was issued or outlive its expiry, the same "
+         "rule as the binding's and the signer's windows.",
+)
+
+DS_NOT_UNDER_IACA = ErrorCode(
+    "e.proof.chain.ds.f",
+    "The document signer is not issued by the configured IACA.",
+    detail="The document signer {subject} does not chain to the IACA {iaca}.",
+    args=("subject", "iaca"),
+    hint="An mDoc's trust comes from the IACA its document signer chains to. A self-signed DS, or "
+         "one from another CA, over the right key would still be refused by every reader.",
+)
+
+IACA_NOT_A_ROOT = ErrorCode(
+    "e.input.format.certificate.iaca.f",
+    "The configured IACA is not an ISO 18013-5 IACA root.",
+    detail="{subject} {reason}.",
+    args=("subject", "reason"),
+    hint="An IACA is self-signed, a CA with pathLenConstraint 0, and allows keyCertSign and cRLSign, "
+         "each critical; demo-ca's iaca_root profile issues one.",
+)

@@ -44,21 +44,23 @@ GUY = {
     "givenName": "Guy",
     "middleName": "Quincy",
     "familyName": "Example",
-    "birthDate": "1990-04-01",
+    # Sam's date form: RFC 3339 with an offset and the time zero ("time MBZ", keripy ec307cd74
+    # tests/sedi/test_sedi.py:2179-2195).
+    "birthDate": "1990-04-01T00:00:00.000000+00:00",
     "facialImageProof": "EBelQskn5B8W5CF6NeuDnyETFUCPcB4pHCL31SChQh9Z",
     "legalPresenceStatus": "citizen",
-    "issuedDate": "2026-09-01",
-    "expirationDate": "2031-09-01",
+    "issuedDate": "2020-08-22T00:00:00.000000+00:00",
+    "expirationDate": "2031-09-01T00:00:00.000000+00:00",
 }
 WIRE = {
     "given_name": "Guy",
     "middle_name": "Quincy",
     "family_name": "Example",
-    "birthdate": "1990-04-01",
+    "birthdate": GUY["birthDate"],
     "facial_image_proof": "EBelQskn5B8W5CF6NeuDnyETFUCPcB4pHCL31SChQh9Z",
     "legal_presence_status": "citizen",
-    "issuance_date": "2026-09-01",
-    "expiry_date": "2031-09-01",
+    "issuance_date": GUY["issuedDate"],
+    "expiry_date": GUY["expirationDate"],
 }
 
 
@@ -905,3 +907,84 @@ async def test_a_clock_whose_zone_gives_no_offset_is_refused(graph, demo_bridge,
     assert reading.tzinfo is not None and reading.utcoffset() is None
     with raises_code(errors.NAIVE_TIME):
         await _derive(graph, demo_bridge, holder, clock=lambda: reading)
+
+
+
+# --- the Core's own validity bounds every derivative (Codex on #8) ---
+
+def _core_with(**dates):
+    """GUY's blocks, with any date replaced (a str) or withheld (None: compacted to its SAID)."""
+    blocks = {k: _block(v) for k, v in GUY.items()}
+    for field, value in dates.items():
+        blocks[field] = blocks[field]["d"] if value is None else _block(value)
+    return blocks
+
+
+def _rfc3339(moment: datetime.datetime) -> str:
+    return moment.astimezone(datetime.UTC).strftime("%Y-%m-%dT00:00:00.000000+00:00")
+
+
+async def test_a_core_not_yet_in_force_derives_nothing(lockbox, demo_bridge, raises_code):
+    later = _rfc3339(_now() + 3 * datetime.timedelta(days=1))
+    graph = await Graph.issue(lockbox, attributes=_core_with(issuedDate=later))
+    with raises_code(errors.CORE_NOT_IN_FORCE):
+        await _derive(graph, demo_bridge, await graph.issue_binding())
+
+
+async def test_an_expired_core_derives_nothing(lockbox, demo_bridge, raises_code):
+    earlier = _rfc3339(_now() - 3 * datetime.timedelta(days=1))
+    graph = await Graph.issue(lockbox, attributes=_core_with(expirationDate=earlier))
+    with raises_code(errors.CORE_NOT_IN_FORCE):
+        await _derive(graph, demo_bridge, await graph.issue_binding())
+
+
+async def test_a_derivative_may_not_outlive_the_core(lockbox, demo_bridge, raises_code):
+    """The Core expires at the next UTC midnight; a derivative ending after it is refused, and
+    one ending before it is accepted."""
+    midnight = (_now() + datetime.timedelta(days=1)).replace(hour=0, minute=0, second=0)
+    graph = await Graph.issue(lockbox, attributes=_core_with(expirationDate=_rfc3339(midnight)))
+    binding = await graph.issue_binding(valid_from=midnight - 3 * datetime.timedelta(days=1),
+                                        valid_until=midnight + HOUR)
+    before = midnight - 2 * HOUR
+    await _derive(graph, demo_bridge, binding, clock=lambda: before, lifetime=HOUR)
+    with raises_code(errors.CORE_NOT_IN_FORCE):
+        await _derive(graph, demo_bridge, binding, clock=lambda: before, lifetime=3 * HOUR)
+
+
+@pytest.mark.parametrize("field", ["issuedDate", "expirationDate"])
+@pytest.mark.parametrize("value", [
+    None, "2020-08-22", "2020-08-22T00:00:00", "2020-08-22junk", "2020-08-22T12:00:00+00:00",
+    "not a date", "2020-08-22T00:00:00.0000001+00:00", "2020-W34-6T00:00:00+00:00",
+    "2020-08-22T00:00:00+05:00", "2020-08-22T00:00:00Z", "2020-02-30T00:00:00+00:00",
+    "2020-08-22T00:00:00.000000+00:00 ",
+], ids=["withheld", "date-only", "naive", "junk", "time-not-zero", "prose",
+        "seven-digit-fraction", "week-date", "plus-five-midnight", "zulu", "no-such-day",
+        "trailing-space"])
+async def test_the_cores_dates_must_be_present_and_in_sams_form(lockbox, demo_bridge, field,
+                                                                value, raises_code):
+    """Present, an RFC 3339 date-time with an offset, and the time zero, as Sam's schema says."""
+    graph = await Graph.issue(lockbox, attributes=_core_with(**{field: value}))
+    with raises_code(errors.CORE_DATE_INVALID):
+        await _derive(graph, demo_bridge, await graph.issue_binding())
+
+
+@pytest.mark.parametrize("value", ["2008-03-01junk", "2008-03-01", "2008-03-01T00:00:00",
+                                   "2008-03-01T08:00:00+00:00", "2008-03-01T00:00:00.0000001+00:00",
+                                   "2008-W09-6T00:00:00+00:00", "1990-04-01T00:00:00+05:00"],
+                         ids=["junk", "date-only", "naive", "time-not-zero",
+                              "seven-digit-fraction", "week-date", "plus-five-midnight"])
+async def test_a_birth_date_not_in_sams_form_derives_nothing(lockbox, demo_bridge, value,
+                                                             raises_code):
+    """Codex on #8: [:10] turned '2008-03-01junk' into a birth date that drove the age booleans."""
+    graph = await Graph.issue(lockbox, attributes=_core_with(birthDate=value))
+    with raises_code(errors.CORE_DATE_INVALID):
+        await _derive(graph, demo_bridge, await graph.issue_binding())
+
+
+
+@pytest.mark.parametrize("fraction", ["", ".0", ".000000", ".000000000"])
+def test_an_all_zero_fraction_of_any_length_is_sams_form(fraction):
+    """'time MBZ': the fraction may be absent or any run of zeros; the date is the literal one."""
+    moment = sedi.core_date({"issuedDate": {"value": f"2020-08-22T00:00:00{fraction}+00:00"}},
+                            "issuedDate", required=True)
+    assert moment == datetime.datetime(2020, 8, 22, tzinfo=datetime.UTC)

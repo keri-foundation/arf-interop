@@ -69,6 +69,11 @@ class KeriSigner:
         )
         return ECKey.import_key(pem)
 
+    def sign_raw(self, data: bytes) -> bytes:
+        """An ES256 signature over ``data`` as r || s, 32 bytes each: COSE_Sign1's encoding, which
+        is also JOSE's, so the mDoc's MSO is signed the same way the SD-JWT is (@graxmlag)."""
+        return indexing.Siger(qb64b=self._facet.sign(data=data)).raw
+
     def sign_compact(self, header: dict, payload: bytes) -> str:
         """Produce a compact JWS over ``payload``, signed by the facet.
 

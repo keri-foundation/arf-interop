@@ -9,6 +9,8 @@ these claims, having verified the named Core under the named policy (R5).
 from __future__ import annotations
 
 import datetime
+import re
+from dataclasses import dataclass
 
 from cryptography import x509
 from keri.core import serdering
@@ -52,33 +54,42 @@ BINDKEY_SCHEMA = "EEOlXEm4qnRfnZMEOmK9dI-ZzPWpGzq4zSr8V_Lbg9uA"
 """bakobo/schema bindkey-private 1.0.0: the holder's private P-256 key for derivation."""
 
 
-async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, policy: str,
-                           bindkey: bytes, bindkey_tel: bytes | None,
-                           lifetime: datetime.timedelta, vct: str = VCT,
-                           recency: float = RECENCY, clock=None) -> str:
-    """Verify a SEDI Core with its far nodes, then mint a derivative under the bridge's leaf.
+@dataclass(frozen=True)
+class VerifiedCore:
+    """What both derivation formats sign: the verified Core, the bound key, and the one time."""
 
-    ``far`` is what ``verify_acdc`` takes: ``(acdc, tel)`` pairs for the credentials Core's edges
-    point at, which for Core is the Utah agent credential. Without it heti refuses the I2I edge,
-    and that refusal is allowed to propagate.
+    section: dict
+    """The Core's expanded attribute section, as heti accepted it."""
+    holder_key: object
+    """The P-256 key the verified private bindkey declares (@owfbhhwv)."""
+    issued_at: datetime.datetime
+    """The whole-second UTC instant to encode as the derivative's start: iat, or validFrom/signed."""
+    expires_at: datetime.datetime
+    """The whole-second UTC instant to encode as its end: exp, or validUntil."""
+    evidence: dict
+    """The evidence claim both formats carry: the Core, its schema, the walked far nodes, the policy."""
 
-    ``bridge`` carries ``lockbox``, ``facet`` and ``cert``: the leaf must certify the facet's
-    current key and be anchored in its KEL. The token's ``iss`` is read from that leaf.
 
-    ``bindkey`` and ``bindkey_tel`` are the holder's private bindkey and its registry evidence.
-    heti verifies it, it must be live, issued by the Core's own issuee to itself, and valid for
-    the whole derivative lifetime, and its P-256 key becomes ``cnf`` (@owfbhhwv).
+async def verify_core_for_derivation(*, acdc: bytes, tel: bytes | None, far, bridge, policy: str,
+                                     bindkey: bytes, bindkey_tel: bytes | None,
+                                     lifetime: datetime.timedelta, recency: float = RECENCY,
+                                     check_signer, clock=None) -> VerifiedCore:
+    """Everything a SEDI Core derivation verifies, in one place both formats call (@graxmlag).
+
+    ``check_signer`` is the format's own check of ``bridge.cert``, the SD-JWT leaf's SAN or the
+    mDoc document signer's profile, run after the policy check and before the checks every signer
+    shares, so the order of refusals is the same for both formats.
 
     There is no issued_at: ``clock`` (the system clock by default) is read once, after both
     credentials are verified and immediately before signing, and that reading rounded up to the
-    whole second is the derivative's ``iat``. Every window is checked against the exact
+    whole second is the derivative's start. Every window is checked against the exact
     whole-second values that are encoded (@owfbhhwv, Codex on #6).
     """
     # A non-empty string, not merely truthy: True, 1 or a mapping would be signed into the
     # evidence claim as though it named a policy.
     if not (isinstance(policy, str) and policy):
         raise errors.POLICY_MISSING()
-    issuer = _issuer_uri(bridge.cert)
+    check_signer(bridge.cert)
     _demand_p256_leaf(bridge.cert)
     governance = check_governance(facet=bridge.facet, cert=bridge.cert)
     if not governance.anchored:
@@ -94,6 +105,11 @@ async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, polic
     # judging the binding against nothing would report the wrong obstacle.
     if not isinstance(section, dict):
         raise errors.COMPACT_ATTRIBUTES()
+    # The Core's own dates, strictly: both window dates must be disclosed, and every date present
+    # must be in Sam's form, so no truncation turns junk into a date (Codex on #8).
+    issued = core_date(section, "issuedDate", required=True)
+    expires = core_date(section, "expirationDate", required=True)
+    core_date(section, "birthDate", required=False)
     holder_key, valid_from, valid_until = await _verified_binding(
         bridge.lockbox, bindkey=bindkey, tel=bindkey_tel, holder=section.get("i"),
         recency=recency)
@@ -101,8 +117,8 @@ async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, polic
     # One reading of the reissuer's clock, after every verification and just before signing,
     # converted to UTC at once so no later step does wall-clock arithmetic in a zone with DST or
     # loses a fold in a repeated hour. The raw reading is compared with the exact starts; only
-    # then is it rounded up to the whole-second iat, and iat and exp, the values encoded, are
-    # compared with the ends (@owfbhhwv, Codex on #6).
+    # then is it rounded up to the whole-second start, and the start and end, the values encoded,
+    # are compared with the ends (@owfbhhwv, Codex on #6).
     now = (clock or _system_now)()
     if now.tzinfo is None or now.utcoffset() is None:
         raise errors.NAIVE_TIME(field="clock")
@@ -110,6 +126,9 @@ async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, polic
     start = ceil_second(now)
     end = start + datetime.timedelta(seconds=int(lifetime.total_seconds()))
     _demand_inside(bridge.cert, now, end)
+    if now < issued or end > expires:
+        raise errors.CORE_NOT_IN_FORCE(start=now.isoformat(), end=end.isoformat(),
+                                       issued=issued.isoformat(), expires=expires.isoformat())
     if now < valid_from or end > valid_until:
         raise errors.BINDING_OUT_OF_WINDOW(start=now.isoformat(), end=end.isoformat(),
                                            valid_from=valid_from.isoformat(),
@@ -121,17 +140,79 @@ async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, polic
         "walked": list(verdict.walked or ()),
         "policy": policy,
     }
+    return VerifiedCore(section=section, holder_key=holder_key, issued_at=start, expires_at=end,
+                        evidence=evidence)
+
+
+async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, policy: str,
+                           bindkey: bytes, bindkey_tel: bytes | None,
+                           lifetime: datetime.timedelta, vct: str = VCT,
+                           recency: float = RECENCY, clock=None) -> str:
+    """Verify a SEDI Core with its far nodes, then mint an SD-JWT VC under the bridge's leaf.
+
+    ``far`` is what ``verify_acdc`` takes: ``(acdc, tel)`` pairs for the credentials Core's edges
+    point at, which for Core is the Utah agent credential. Without it heti refuses the I2I edge,
+    and that refusal is allowed to propagate.
+
+    ``bridge`` carries ``lockbox``, ``facet`` and ``cert``: the leaf must certify the facet's
+    current key and be anchored in its KEL. The token's ``iss`` is read from that leaf.
+
+    ``bindkey`` and ``bindkey_tel`` are the holder's private bindkey and its registry evidence.
+    heti verifies it, it must be live, issued by the Core's own issuee to itself, and valid for
+    the whole derivative lifetime, and its P-256 key becomes ``cnf`` (@owfbhhwv). The
+    verification and the time are :func:`verify_core_for_derivation`'s.
+    """
+    issuer = []
+    core = await verify_core_for_derivation(
+        acdc=acdc, tel=tel, far=far, bridge=bridge, policy=policy, bindkey=bindkey,
+        bindkey_tel=bindkey_tel, lifetime=lifetime, recency=recency, clock=clock,
+        check_signer=lambda cert: issuer.append(_issuer_uri(cert)))
     return mint_eaa(
-        disclosures=claims_from_core(section),
+        disclosures=claims_from_core(core.section),
         vct=vct,
-        issuer=issuer,
+        issuer=issuer[0],
         chain=[bridge.cert],
         key=KeriSigner(bridge.facet),
-        issued_at=start,
+        issued_at=core.issued_at,
         lifetime=lifetime,
-        holder_key=holder_key,
-        claims={"evidence": [evidence]},
+        holder_key=core.holder_key,
+        claims={"evidence": [core.evidence]},
     )
+
+
+CORE_DATE = re.compile(r"(\d{4}-\d{2}-\d{2})T00:00:00(?:\.0+)?\+00:00")
+"""Sam's date form, matched literally: RFC 3339 with the time textually zero ("time MBZ") and the
+offset +00:00, the only one his vectors use (keripy ec307cd74 tests/sedi/test_sedi.py:2179-2195).
+Matched as text because fromisoformat truncates a seven-digit fraction, accepts week dates, and a
+conversion to UTC would move a non-zero offset's midnight onto the previous day (Codex on #8)."""
+
+
+def core_date(section: dict, field: str, *, required: bool) -> datetime.datetime | None:
+    """A Core date as the UTC midnight of its literal date, or ``None`` when optional and absent.
+
+    The value must match :data:`CORE_DATE` in full, and its YYYY-MM-DD must be a real calendar
+    date; the date is read from that literal prefix and never after a zone conversion. A withheld
+    required date, or anything else, is refused rather than coerced.
+    """
+    block = section.get(field)
+    # An optional date may be withheld, compacted to its SAID, and is then simply absent.
+    if not required and (block is None or isinstance(block, str)):
+        return None
+    if not (isinstance(block, dict) and "value" in block):
+        raise errors.CORE_DATE_INVALID(field=field, value="withheld",
+                                       reason="it must be disclosed to bound the derivative")
+    text = block["value"]
+    match = CORE_DATE.fullmatch(text) if isinstance(text, str) else None
+    if match is None:
+        raise errors.CORE_DATE_INVALID(
+            field=field, value=repr(text),
+            reason="it is not an RFC 3339 date-time with a zero time and the offset +00:00")
+    try:
+        day = datetime.date.fromisoformat(match.group(1))
+    except ValueError:
+        raise errors.CORE_DATE_INVALID(field=field, value=repr(text),
+                                       reason="its date is not a calendar date") from None
+    return datetime.datetime(day.year, day.month, day.day, tzinfo=datetime.UTC)
 
 
 def claims_from_core(section) -> tuple[Disclosure, ...]:
