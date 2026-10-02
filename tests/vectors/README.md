@@ -78,9 +78,13 @@ for the reason `pyproject.toml` pins heti — a correctness claim is about a spe
 `bakobo/schema` changes the schema, its SAID changes with it, so a stale copy here announces itself
 as a SAID mismatch rather than passing quietly.
 
+## `sedi-core-9a8b7aa7.schema.json`
+
+Sam Smith's SEDI Core at keripy `9a8b7aa7`, copied verbatim from `bakobo/schema` at `65809c85` (`sedi-core/sedi-core.schema.json`, SAID `EAyyREL1r5OL8Z9HGl47df26rn_JRLsC7PVDBH5RtwLs`). `tests/test_sedi_core.py` issues Guy's Core under it, and it is the only Core the derivation accepts (`this.i` @o4nwae2b). It adds a `nameSuffix` block and a `primary` flag to the earlier revisions below.
+
 ## `sedi-core-0.2.0.schema.json` and `sedi-core-0.1.0.schema.json`
 
-SEDI Core, copied verbatim from `bakobo/schema` at `1ad7659` (2026-09-23): `sedi-core/sedi-core.schema.json`, the compact-capable 0.2.0 with SAID `ELNhZbCUiafPrMFnL2vRGEjylRu8zug-3M-goUft8bfh`, and `sedi-core-0.1.0/sedi-core-0.1.0.schema.json`, Sam Smith's exact bytes with SAID `ED7zRxzpuvv89c6jDwgyBNOoW06Ut0wm_8jJQRqKYv_5`. `tests/test_sedi_core.py` issues Guy's Core under 0.2.0. It reads 0.1.0 only to check that the claim table covers its fields too, since heti cannot issue under 0.1.0 (`this.i` @ozm3bqrv).
+SEDI Core, copied verbatim from `bakobo/schema` at `1ad7659` (2026-09-23): `sedi-core/sedi-core.schema.json`, the compact-capable 0.2.0 with SAID `ELNhZbCUiafPrMFnL2vRGEjylRu8zug-3M-goUft8bfh`, and `sedi-core-0.1.0/sedi-core-0.1.0.schema.json`, Sam Smith's exact bytes with SAID `ED7zRxzpuvv89c6jDwgyBNOoW06Ut0wm_8jJQRqKYv_5`. Both are superseded; `tests/test_sedi_core.py` reads them only to check that the derivation refuses them (`this.i` @o4nwae2b).
 
 ## `bindkey-private.schema.json` and `bindkey-private.rules.json`
 

@@ -22,7 +22,8 @@ from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 
 from arf_interop import errors, mdoc, sedi
 
-from .test_sedi_core import (GUY, HOUR, POLICY, DemoBridge, Graph, _block, _demo_bridge,  # noqa: F401
+from .test_sedi_core import (GUY, HOUR, POLICY, DemoBridge, Graph, _block, _core_blocks,  # noqa: F401
+                             _demo_bridge,
                              _now, graph, holder)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -88,6 +89,7 @@ async def test_the_core_claims_become_elements(graph, ds_bridge, holder):
     value = lambda name: items[name][0]["elementValue"]  # noqa: E731
     assert value("given_name") == GUY["givenName"]
     assert value("family_name") == GUY["familyName"]
+    assert value("name_suffix") == GUY["nameSuffix"]
     assert value("birth_date") == datetime.date(1990, 4, 1)
     assert value("issue_date") == datetime.date(2020, 8, 22)
     assert value("expiry_date") == datetime.date(2031, 9, 1)
@@ -140,7 +142,7 @@ def test_age_on_counts_a_birthday_only_once_it_arrives():
 
 
 async def test_a_withheld_birth_date_yields_no_birth_date_and_no_age_booleans(lockbox, ds_bridge):
-    blocks = {k: _block(v) for k, v in GUY.items()}
+    blocks = _core_blocks()
     blocks["birthDate"] = blocks["birthDate"]["d"]
     graph = await Graph.issue(lockbox, attributes=blocks)
     _, _, items, _ = _decoded(await _derive(graph, ds_bridge, await graph.issue_binding()))

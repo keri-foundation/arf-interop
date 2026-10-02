@@ -23,28 +23,30 @@ from .pipeline import RECENCY, _salt, strip_genus
 from .disclosures import Disclosure
 
 CORE_SCHEMAS = {
-    "ELNhZbCUiafPrMFnL2vRGEjylRu8zug-3M-goUft8bfh": "0.2.0",
+    "EAyyREL1r5OL8Z9HGl47df26rn_JRLsC7PVDBH5RtwLs": "keripy 9a8b7aa7",
 }
-"""bakobo/schema's compact-capable amendment of Sam Smith's Core. Sam's own 0.1.0 is not here:
-heti cannot issue under it, so there is nothing to test it against (@ozm3bqrv)."""
+"""Sam Smith's Core at keripy 9a8b7aa7, which bakobo/schema carries byte for byte (@o4nwae2b).
+Bakobo's 0.2.0 amendment and Sam's earlier 0.1.0 are superseded, and the State issues neither."""
 
 CORE_CLAIMS = {
     "givenName": "given_name",
     "middleName": "middle_name",
     "familyName": "family_name",
+    "nameSuffix": "name_suffix",
     "birthDate": "birthdate",
     "facialImageProof": "facial_image_proof",
     "legalPresenceStatus": "legal_presence_status",
     "issuedDate": "issuance_date",
     "expirationDate": "expiry_date",
 }
-"""Core's field names to wire names. The first four follow OpenID Connect, which the EU PID
+"""Core's field names to wire names. The names other than name_suffix follow OpenID Connect, which the EU PID
 rulebook's SD-JWT encoding also uses; issuance and expiry take the PID rulebook's names for a
 credential's administrative dates. A closed map, for the reason ``disclosures.CLAIM_NAMES`` is one."""
 
-ENVELOPE = frozenset({"d", "u", "i", "rd"})
+ENVELOPE = frozenset({"d", "u", "i", "rd", "primary"})
 """Attribute-section fields that are structure: the section's SAID and nonce, the issuee (the
-SMAID, correlating by design and never disclosed), and the issuee's presentation registry."""
+SMAID, correlating by design and never disclosed), the issuee's presentation registry, and Sam's
+primary flag, which says which copy this is rather than anything about the person (@o4nwae2b)."""
 
 VCT = "https://trust.bakobo.com/demo/vct/sedi-core-derived"
 EVIDENCE_TYPE = "keri-acdc-verification"
@@ -408,8 +410,8 @@ def _instant(text: str, field: str) -> datetime.datetime:
 
     A time with no offset is refused, never read as local time: astimezone would take the server's
     zone, and a binding would open or close hours away from where its holder put it (Codex on #6).
-    heti validates without a format checker, so neither this nor a malformed value can be assumed
-    away upstream.
+    heti now checks date-time formats at issue and verification, so these refusals are defence in
+    depth against a binding that reached here some other way (@o4nwae2b).
     """
     try:
         moment = datetime.datetime.fromisoformat(text)
