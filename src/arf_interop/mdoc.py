@@ -35,6 +35,7 @@ ELEMENTS = {
     "givenName": "given_name",
     "middleName": "middle_name",
     "familyName": "family_name",
+    "nameSuffix": "name_suffix",
     "birthDate": "birth_date",
     "facialImageProof": "facial_image_proof",
     "legalPresenceStatus": "legal_presence_status",

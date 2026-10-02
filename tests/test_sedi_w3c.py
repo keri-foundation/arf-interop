@@ -152,7 +152,8 @@ async def test_every_subject_claim_is_the_cores_own(graph, lockbox, issuer):
     assert credential["credentialSubject"] == {
         "id": "did:webs:dids.bakobo.com:demo:" + graph.guy.aid,
         "givenName": GUY["givenName"], "additionalName": GUY["middleName"],
-        "familyName": GUY["familyName"], "birthDate": GUY["birthDate"][:10],
+        "familyName": GUY["familyName"], "honorificSuffix": GUY["nameSuffix"],
+        "birthDate": GUY["birthDate"][:10],
         "facialImageProof": GUY["facialImageProof"],
         "legalPresenceStatus": GUY["legalPresenceStatus"],
         "issuedDate": GUY["issuedDate"][:10], "expirationDate": GUY["expirationDate"][:10],

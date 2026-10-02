@@ -27,6 +27,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from joserfc.jwk import ECKey
+from bakobo.errors import BakoboError
 
 from arf_interop import errors, sedi
 from arf_interop.verify import verify_eaa
@@ -34,6 +35,8 @@ from arf_interop.verify import verify_eaa
 VECTORS = pathlib.Path(__file__).parent / "vectors"
 CORE_0_1 = (VECTORS / "sedi-core-0.1.0.schema.json").read_bytes()
 CORE_0_2 = (VECTORS / "sedi-core-0.2.0.schema.json").read_bytes()
+CORE_SAM = (VECTORS / "sedi-core-9a8b7aa7.schema.json").read_bytes()
+"""Sam Smith's Core at keripy 9a8b7aa7, the only one derived from (@o4nwae2b)."""
 BINDKEY_RAW = (VECTORS / "bindkey-private.schema.json").read_bytes()
 BINDKEY_RULES = json.loads((VECTORS / "bindkey-private.rules.json").read_text())
 ISS = "https://trust.bakobo.com/demo/reissuer"
@@ -44,6 +47,7 @@ GUY = {
     "givenName": "Guy",
     "middleName": "Quincy",
     "familyName": "Example",
+    "nameSuffix": "Jr",
     # Sam's date form: RFC 3339 with an offset and the time zero ("time MBZ", keripy ec307cd74
     # tests/sedi/test_sedi.py:2179-2195).
     "birthDate": "1990-04-01T00:00:00.000000+00:00",
@@ -56,6 +60,7 @@ WIRE = {
     "given_name": "Guy",
     "middle_name": "Quincy",
     "family_name": "Example",
+    "name_suffix": "Jr",
     "birthdate": GUY["birthDate"],
     "facial_image_proof": "EBelQskn5B8W5CF6NeuDnyETFUCPcB4pHCL31SChQh9Z",
     "legal_presence_status": "citizen",
@@ -90,6 +95,11 @@ def _block(value) -> dict:
     return sad
 
 
+def _core_blocks(**values):
+    """Guy's Core attributes in Sam's shape: primary (a bulk-issued copy), then one block each."""
+    return {"primary": False, **{k: _block(v) for k, v in {**GUY, **values}.items()}}
+
+
 def _said(issuance) -> str:
     from keri.core import serdering
 
@@ -102,7 +112,7 @@ class Graph:
     """Utah -> state issuer (agent credential); state issuer -> Guy (Core, I2I to the agent)."""
 
     @classmethod
-    async def issue(cls, lockbox, *, core_schema=CORE_0_2, attributes=None, issuee="guy"):
+    async def issue(cls, lockbox, *, core_schema=CORE_SAM, attributes=None, issuee="guy"):
         self = cls()
         self.lockbox = lockbox
         self.core_schema = lockbox.learn_schema(raw=core_schema)
@@ -115,7 +125,7 @@ class Graph:
             schema=self.agency_schema, attributes={"agency": "Department of Government Operations"},
             issuee=self.state.aid)
         self.core_registry = await self.state.create_registry()
-        blocks = attributes if attributes is not None else {k: _block(v) for k, v in GUY.items()}
+        blocks = attributes if attributes is not None else _core_blocks()
         self.core = await self.core_registry.issue(
             schema=self.core_schema, attributes=blocks,
             issuee=self.guy.aid if issuee == "guy" else issuee,
@@ -303,13 +313,14 @@ async def test_salts_are_fresh_per_derivation(graph, demo_bridge, holder):
     assert not set(one) & set(two)
 
 
-def test_only_the_compact_capable_core_is_accepted():
-    assert set(sedi.CORE_SCHEMAS) == {json.loads(CORE_0_2)["$id"]}
+def test_only_sams_current_core_is_accepted():
+    assert set(sedi.CORE_SCHEMAS) == {json.loads(CORE_SAM)["$id"]}
     assert json.loads(CORE_0_1)["$id"] not in sedi.CORE_SCHEMAS
+    assert json.loads(CORE_0_2)["$id"] not in sedi.CORE_SCHEMAS
 
 
 async def test_a_compacted_block_is_withheld(lockbox, demo_bridge):
-    blocks = {k: _block(v) for k, v in GUY.items()}
+    blocks = _core_blocks()
     blocks["birthDate"] = blocks["birthDate"]["d"]
     graph = await Graph.issue(lockbox, attributes=blocks)
     token = await _derive(graph, demo_bridge, await graph.issue_binding())
@@ -532,11 +543,11 @@ async def test_naive_issued_at_is_refused(graph, demo_bridge, holder, raises_cod
         await _derive(graph, demo_bridge, holder, issued_at=datetime.datetime(2026, 10, 1))
 
 
-def test_claim_names_cover_both_schemas_exactly():
-    """The closed map is written against the schemas' field names; this goes red if they move."""
-    for raw in (CORE_0_1, CORE_0_2):
-        fields = set(json.loads(raw)["properties"]["a"]["oneOf"][1]["properties"])
-        assert fields - sedi.ENVELOPE == set(sedi.CORE_CLAIMS)
+def test_claim_names_cover_sams_core_exactly():
+    """The closed map is written against the schema's field names; this goes red if they move."""
+    fields = set(json.loads(CORE_SAM)["properties"]["a"]["oneOf"][1]["properties"])
+    assert fields - sedi.ENVELOPE == set(sedi.CORE_CLAIMS)
+    assert "primary" in sedi.ENVELOPE  # structure about the copy, never disclosed
 
 
 def test_a_block_without_a_value_is_refused(raises_code):
@@ -861,30 +872,44 @@ def east_of_utc(monkeypatch):
 
 
 @pytest.mark.parametrize("field", ["valid_from", "valid_until"])
-async def test_an_offsetless_binding_time_is_refused(graph, demo_bridge, east_of_utc, field,
-                                                     raises_code):
-    """heti validates without a format checker, so an offsetless date-time reaches us. Read as
-    local time on a UTC+3 box it would move the window three hours."""
+async def test_heti_refuses_to_issue_an_offsetless_binding_time(graph, field):
+    """heti now checks date-time formats at issue (@o4nwae2b), so the malformed binding that
+    _instant guards against can no longer be minted here; the guard is tested directly below."""
     now = datetime.datetime.now(datetime.UTC)
     times = {"valid_from": now - HOUR, "valid_until": now + 3 * HOUR}
     times[field] = times[field].replace(tzinfo=None)
-    binding = await graph.issue_binding(**times)
+    with pytest.raises(BakoboError) as caught:
+        await graph.issue_binding(**times)
+    assert caught.value.code == "e.input.format.acdc.f"
+
+
+@pytest.mark.parametrize("text", ["the day after tomorrow", "2026-09-24T10:00:00+24:00"],
+                         ids=["unparseable", "offset-out-of-range"])
+async def test_heti_refuses_to_issue_a_binding_time_that_is_not_a_date_time(graph, text):
+    with pytest.raises(BakoboError) as caught:
+        await graph.issue_binding(valid_until=text)
+    assert caught.value.code == "e.input.format.acdc.f"
+
+
+def test_an_offsetless_binding_time_is_refused(raises_code, east_of_utc):
+    """Read as local time on a UTC+3 box it would move the window three hours."""
     with raises_code(errors.NAIVE_TIME):
-        await _derive(graph, demo_bridge, binding)
+        sedi._instant("2026-09-24T10:00:00", "validUntil")
 
 
-async def test_an_unparseable_binding_time_is_refused_with_a_code(graph, demo_bridge, raises_code):
-    binding = await graph.issue_binding(valid_until="the day after tomorrow")
-    with raises_code(errors.BINDING_TIME_MALFORMED):
-        await _derive(graph, demo_bridge, binding)
-
-
-@pytest.mark.parametrize("text", ["2026-09-24T10:00:00+24:00", "0001-01-01T00:00:00+01:00"],
-                         ids=["offset-out-of-range", "overflows-utc"])
-async def test_a_time_that_parses_but_cannot_be_placed_is_refused(graph, demo_bridge, text,
-                                                                  raises_code):
+@pytest.mark.parametrize("text", ["the day after tomorrow", "2026-09-24T10:00:00+24:00",
+                                  "0001-01-01T00:00:00+01:00"],
+                         ids=["unparseable", "offset-out-of-range", "overflows-utc"])
+def test_a_time_that_cannot_be_placed_is_refused_with_a_code(raises_code, text):
     """Codex on #6: these escaped as ValueError from utcoffset and OverflowError from astimezone."""
-    binding = await graph.issue_binding(valid_until=text)
+    with raises_code(errors.BINDING_TIME_MALFORMED):
+        sedi._instant(text, "validUntil")
+
+
+async def test_a_parseable_time_that_overflows_utc_is_refused_end_to_end(graph, demo_bridge,
+                                                                         raises_code):
+    """heti accepts this date-time, so the reissuer's own refusal is what stops it."""
+    binding = await graph.issue_binding(valid_until="0001-01-01T00:00:00+01:00")
     with raises_code(errors.BINDING_TIME_MALFORMED):
         await _derive(graph, demo_bridge, binding)
 
@@ -915,7 +940,7 @@ async def test_a_clock_whose_zone_gives_no_offset_is_refused(graph, demo_bridge,
 
 def _core_with(**dates):
     """GUY's blocks, with any date replaced (a str) or withheld (None: compacted to its SAID)."""
-    blocks = {k: _block(v) for k, v in GUY.items()}
+    blocks = _core_blocks()
     for field, value in dates.items():
         blocks[field] = blocks[field]["d"] if value is None else _block(value)
     return blocks
