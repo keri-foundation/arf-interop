@@ -1053,3 +1053,18 @@ async def test_a_wards_core_is_not_derived(lockbox, demo_bridge, raises_code):
     with raises_code(errors.WARD_CORE_NOT_DERIVED) as caught:
         await _derive(graph, demo_bridge, await graph.issue_binding(), far=far)
     assert ward.said in caught.value.detail
+
+
+async def test_a_core_with_a_compacted_edge_section_is_refused(graph, demo_bridge, holder):
+    """Copilot on #11: a compact edge section would hide a guardians group from the ward check.
+    heti cannot judge a compacted section, so it refuses before derivation sees the Core."""
+    from bakobo.errors import BakoboError
+    from keri.core import serdering
+
+    full = serdering.SerderACDC(raw=sedi.strip_genus(graph.core.acdc))
+    compact = serdering.SerderACDC(sad={**full.sad, "e": full.sad["e"]["d"]}, makify=True)
+    assert compact.said == full.said
+    with pytest.raises(BakoboError) as caught:
+        await _derive(graph, demo_bridge, holder, acdc=compact.raw)
+    assert caught.value.code.startswith("e.proof.chain.edge") or \
+        caught.value.code.startswith("e.feature.unsupported.acdc.edges")

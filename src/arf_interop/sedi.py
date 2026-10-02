@@ -181,8 +181,11 @@ async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, polic
     """Verify a SEDI Core with its far nodes, then mint an SD-JWT VC under the bridge's leaf.
 
     ``far`` is what ``verify_acdc`` takes: ``(acdc, tel)`` pairs for the credentials Core's edges
-    point at, which for Core is the Utah agent credential. Without it heti refuses the I2I edge,
-    and that refusal is allowed to propagate.
+    point at: every credential they reach, which for a citizen's Core is the Utah agent
+    credential. Without them heti refuses the edge, and that refusal is allowed to propagate. A
+    ward's Core, whose guardians group reaches guardianships, verifies only with those too, and is
+    then refused here by name (@qw57juu5); so is any Core whose edge section arrives compacted,
+    which heti refuses before derivation can see it.
 
     ``bridge`` carries ``lockbox``, ``facet`` and ``cert``: the leaf must certify the facet's
     current key and be anchored in its KEL. The token's ``iss`` is read from that leaf.
