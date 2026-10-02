@@ -23,9 +23,10 @@ from .pipeline import RECENCY, _salt, strip_genus
 from .disclosures import Disclosure
 
 CORE_SCHEMAS = {
-    "EAyyREL1r5OL8Z9HGl47df26rn_JRLsC7PVDBH5RtwLs": "keripy 9a8b7aa7",
+    "ECxPtf9IpBUT1pRZK4eaLA8O2jlc1oXYioYjcHo09eUC": "keripy 80f77b73",
 }
-"""Sam Smith's Core at keripy 9a8b7aa7, which bakobo/schema carries byte for byte (@o4nwae2b).
+"""Sam Smith's Core at keripy 80f77b73, the frozen pin, which bakobo/schema carries byte for byte
+(@o4nwae2b, @qw57juu5).
 Bakobo's 0.2.0 amendment and Sam's earlier 0.1.0 are superseded, and the State issues neither."""
 
 CORE_CLAIMS = {
@@ -117,13 +118,17 @@ async def verify_core_for_derivation(*, acdc: bytes, tel: bytes | None, far, loc
     if not (isinstance(policy, str) and policy):
         raise errors.POLICY_MISSING()
     signer.check()
-
     verdict = await lockbox.verify_acdc(acdc=acdc, tel=tel, recency=recency, far=far)
     if verdict.schema not in CORE_SCHEMAS:
         raise errors.NOT_SEDI_CORE(said=verdict.said, schema=verdict.schema,
                                    accepted=", ".join(CORE_SCHEMAS))
 
-    section = serdering.SerderACDC(raw=strip_genus(acdc)).sad.get("a")
+    sad = serdering.SerderACDC(raw=strip_genus(acdc)).sad
+    # After verification, so the bytes are bounded and parsed (Codex on #11), and before anything
+    # is signed: a ward's guardianships would be signed into the evidence claim.
+    if isinstance(sad.get("e"), dict) and "guardians" in sad["e"]:
+        raise errors.WARD_CORE_NOT_DERIVED(said=verdict.said)
+    section = sad.get("a")
     # The Core's own shape first: a withheld attribute section has no issuee to bind to, and
     # judging the binding against nothing would report the wrong obstacle.
     if not isinstance(section, dict):
@@ -176,8 +181,11 @@ async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, polic
     """Verify a SEDI Core with its far nodes, then mint an SD-JWT VC under the bridge's leaf.
 
     ``far`` is what ``verify_acdc`` takes: ``(acdc, tel)`` pairs for the credentials Core's edges
-    point at, which for Core is the Utah agent credential. Without it heti refuses the I2I edge,
-    and that refusal is allowed to propagate.
+    point at: every credential they reach, which for a citizen's Core is the Utah agent
+    credential. Without them heti refuses the edge, and that refusal is allowed to propagate. A
+    ward's Core, whose guardians group reaches guardianships, verifies only with those too, and is
+    then refused here by name (@qw57juu5); so is any Core whose edge section arrives compacted,
+    which heti refuses before derivation can see it.
 
     ``bridge`` carries ``lockbox``, ``facet`` and ``cert``: the leaf must certify the facet's
     current key and be anchored in its KEL. The token's ``iss`` is read from that leaf.

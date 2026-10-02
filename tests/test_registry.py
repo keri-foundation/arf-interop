@@ -54,6 +54,7 @@ RAISED_BY = {
     "DUPLICATE_DISCLOSURE": "test_rfc9901_rules.py",
     "UNCERTIFIED_KEY": "test_governance.py",
     "NOT_SEDI_CORE": "test_sedi_core.py",
+    "WARD_CORE_NOT_DERIVED": "test_sedi_core.py",
     "CORE_BLOCK_SHAPE": "test_sedi_core.py",
     "LEAF_UNANCHORED": "test_sedi_core.py",
     "ISSUER_UNNAMED": "test_sedi_core.py",

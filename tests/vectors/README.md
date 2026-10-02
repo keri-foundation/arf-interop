@@ -78,9 +78,13 @@ for the reason `pyproject.toml` pins heti — a correctness claim is about a spe
 `bakobo/schema` changes the schema, its SAID changes with it, so a stale copy here announces itself
 as a SAID mismatch rather than passing quietly.
 
+## `sedi-core-80f77b73.schema.json`
+
+Sam Smith's SEDI Core at keripy `80f77b73`, the Summit's frozen pin, copied verbatim from `bakobo/schema` at `cfcbdcc7` (`sedi-core/sedi-core.schema.json`, SAID `ECxPtf9IpBUT1pRZK4eaLA8O2jlc1oXYioYjcHo09eUC`). It adds an optional `guardians` edge group to the revision below and is the only Core the derivation accepts (`this.i` @qw57juu5).
+
 ## `sedi-core-9a8b7aa7.schema.json`
 
-Sam Smith's SEDI Core at keripy `9a8b7aa7`, copied verbatim from `bakobo/schema` at `65809c85` (`sedi-core/sedi-core.schema.json`, SAID `EAyyREL1r5OL8Z9HGl47df26rn_JRLsC7PVDBH5RtwLs`). `tests/test_sedi_core.py` issues Guy's Core under it, and it is the only Core the derivation accepts (`this.i` @o4nwae2b). It adds a `nameSuffix` block and a `primary` flag to the earlier revisions below.
+Sam Smith's SEDI Core at keripy `9a8b7aa7`, copied verbatim from `bakobo/schema` at `65809c85` (`sedi-core/sedi-core.schema.json`, SAID `EAyyREL1r5OL8Z9HGl47df26rn_JRLsC7PVDBH5RtwLs`). Superseded by the revision above; `tests/test_sedi_core.py` reads it only to check that the derivation refuses it. It adds a `nameSuffix` block and a `primary` flag to the earlier revisions below.
 
 ## `sedi-core-0.2.0.schema.json` and `sedi-core-0.1.0.schema.json`
 
@@ -93,3 +97,7 @@ bakobo/schema's `bindkey-private` 1.0.0, copied verbatim from `main` at `74bb4a8
 ## `foreign-evidence.schema.json` and `foreign-evidence.rules.json`
 
 bakobo/schema's `foreign-evidence` 1.0.0, copied verbatim from `main` at `74bb4a8` (2026-09-24), SAID `EH4PDqEiMgA6gO0hjC5bnbosnBdGjUKug60yhx9CtUAO`, and its rules document, SAID `ELGhB_hackGxbEGXJFS5joB4w1FsBHCxvYsF14cOltoL`. `tests/test_inbound.py` issues it for the Commission's test PID, and `tests/test_checks.py` holds its `checks` vocabulary equal to `verify.CHECKS`.
+
+## `sedi-guardian-80f77b73.schema.json` and `sedi-guardian.rules.json`
+
+The SEDI guardianship profile and its rules, copied verbatim from `bakobo/schema` at `cfcbdcc7` (`sedi-guardian/`). `tests/test_sedi_core.py` issues one so that a ward's Core verifies and the derivation's own refusal of it can be tested (`this.i` @qw57juu5).

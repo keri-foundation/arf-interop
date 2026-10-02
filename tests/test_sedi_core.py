@@ -35,8 +35,9 @@ from arf_interop.verify import verify_eaa
 VECTORS = pathlib.Path(__file__).parent / "vectors"
 CORE_0_1 = (VECTORS / "sedi-core-0.1.0.schema.json").read_bytes()
 CORE_0_2 = (VECTORS / "sedi-core-0.2.0.schema.json").read_bytes()
-CORE_SAM = (VECTORS / "sedi-core-9a8b7aa7.schema.json").read_bytes()
-"""Sam Smith's Core at keripy 9a8b7aa7, the only one derived from (@o4nwae2b)."""
+CORE_SAM = (VECTORS / "sedi-core-80f77b73.schema.json").read_bytes()
+"""Sam Smith's Core at keripy 80f77b73, the only one derived from (@qw57juu5)."""
+CORE_9A8B = (VECTORS / "sedi-core-9a8b7aa7.schema.json").read_bytes()
 BINDKEY_RAW = (VECTORS / "bindkey-private.schema.json").read_bytes()
 BINDKEY_RULES = json.loads((VECTORS / "bindkey-private.rules.json").read_text())
 ISS = "https://trust.bakobo.com/demo/reissuer"
@@ -317,6 +318,7 @@ def test_only_sams_current_core_is_accepted():
     assert set(sedi.CORE_SCHEMAS) == {json.loads(CORE_SAM)["$id"]}
     assert json.loads(CORE_0_1)["$id"] not in sedi.CORE_SCHEMAS
     assert json.loads(CORE_0_2)["$id"] not in sedi.CORE_SCHEMAS
+    assert json.loads(CORE_9A8B)["$id"] not in sedi.CORE_SCHEMAS
 
 
 async def test_a_compacted_block_is_withheld(lockbox, demo_bridge):
@@ -1014,3 +1016,55 @@ def test_an_all_zero_fraction_of_any_length_is_sams_form(fraction):
     moment = sedi.core_date({"issuedDate": {"value": f"2020-08-22T00:00:00{fraction}+00:00"}},
                             "issuedDate", required=True)
     assert moment == datetime.datetime(2020, 8, 22, tzinfo=datetime.UTC)
+
+
+async def test_a_wards_core_is_not_derived(lockbox, demo_bridge, raises_code):
+    """Codex on #11: its guardians group would sign a guardianship SAID into the evidence."""
+    graph = await Graph.issue(lockbox)
+    guardian_schema = lockbox.learn_schema(
+        raw=(VECTORS / "sedi-guardian-80f77b73.schema.json").read_bytes())
+    court = await graph.utah.create_registry()
+    instrument = await court.issue(schema=graph.agency_schema,
+                                   attributes={"agency": "Court appointment"},
+                                   issuee=graph.utah.aid)
+    gal_core = graph.core
+    guardian = await (await graph.utah.create_registry()).issue(
+        schema=guardian_schema, issuee=graph.guy.aid,
+        attributes={"ward": {"i": graph.guy.aid}, "basis": "courtGuardianIncapacitated",
+                    "fiduciary": "bestInterest",
+                    "recognition": {"authorityType": "court", "court": "Third District Court",
+                                    "caseNumber": "1", "orderDate": "2026-03-10",
+                                    "lettersReference": "L-1", "appointingState": "US-UT",
+                                    "registrationStatus": "native"},
+                    "effectiveDate": "2026-03-10", "reviewDueDate": "2027-03-10",
+                    "scope": ["healthCare"], "powers": ["read"]},
+        edge={"citizen": {"n": gal_core.said, "s": graph.core_schema, "o": "E1E"},
+              "authorization": {"n": _said(instrument), "s": graph.agency_schema, "o": "NI2I"}},
+        rules=json.loads((VECTORS / "sedi-guardian.rules.json").read_text())["d"])
+    ward = await graph.core_registry.issue(
+        schema=graph.core_schema, attributes=_core_blocks(), issuee=graph.guy.aid,
+        edge={"utahAgent": {"n": _said(graph.agent), "s": graph.agency_schema, "o": "I2I"},
+              "guardians": {"o": "OR", "first": {"n": guardian.said, "s": guardian_schema,
+                                                 "o": "NI2I"}}},
+        rules={"d": "", "l": ""}, compact_rules=True)
+    far = [(guardian.acdc, guardian.chain), (gal_core.acdc, gal_core.chain),
+           (instrument.acdc, instrument.chain), *graph.far]
+    graph.core = ward
+    with raises_code(errors.WARD_CORE_NOT_DERIVED) as caught:
+        await _derive(graph, demo_bridge, await graph.issue_binding(), far=far)
+    assert ward.said in caught.value.detail
+
+
+async def test_a_core_with_a_compacted_edge_section_is_refused(graph, demo_bridge, holder):
+    """Copilot on #11: a compact edge section would hide a guardians group from the ward check.
+    heti cannot judge a compacted section, so it refuses before derivation sees the Core."""
+    from bakobo.errors import BakoboError
+    from keri.core import serdering
+
+    full = serdering.SerderACDC(raw=sedi.strip_genus(graph.core.acdc))
+    compact = serdering.SerderACDC(sad={**full.sad, "e": full.sad["e"]["d"]}, makify=True)
+    assert compact.said == full.said
+    with pytest.raises(BakoboError) as caught:
+        await _derive(graph, demo_bridge, holder, acdc=compact.raw)
+    assert caught.value.code.startswith("e.proof.chain.edge") or \
+        caught.value.code.startswith("e.feature.unsupported.acdc.edges")
