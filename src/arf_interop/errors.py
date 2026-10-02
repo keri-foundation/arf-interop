@@ -656,6 +656,16 @@ CLAIM_TOO_DEEP = ErrorCode(
 
 # --- deriving from a SEDI Core (@ozm3bqrv) ---
 
+WARD_CORE_NOT_DERIVED = ErrorCode(
+    "e.feature.unsupported.ward-core-derivation.f",
+    "That Core is a ward's, and I do not derive from a ward's Core.",
+    detail="The credential {said} carries a guardians edge group, and a derivative would sign the "
+           "guardianships it reaches into its evidence claim.",
+    args=("said",),
+    hint="Derive from a Core without a guardians group. A ward's derivative needs its own policy "
+         "for what guardianship evidence it may carry (@qw57juu5).",
+)
+
 NOT_SEDI_CORE = ErrorCode(
     "e.input.format.acdc.schema.core.f",
     "That credential is not a SEDI Core, so I have no claim table for it.",

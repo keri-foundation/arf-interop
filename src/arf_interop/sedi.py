@@ -118,6 +118,10 @@ async def verify_core_for_derivation(*, acdc: bytes, tel: bytes | None, far, loc
     if not (isinstance(policy, str) and policy):
         raise errors.POLICY_MISSING()
     signer.check()
+    # Refused before verifying: a ward's guardianships would be signed into the evidence claim.
+    edges = serdering.SerderACDC(raw=strip_genus(acdc)).sad.get("e")
+    if isinstance(edges, dict) and "guardians" in edges:
+        raise errors.WARD_CORE_NOT_DERIVED(said=serdering.SerderACDC(raw=strip_genus(acdc)).said)
 
     verdict = await lockbox.verify_acdc(acdc=acdc, tel=tel, recency=recency, far=far)
     if verdict.schema not in CORE_SCHEMAS:

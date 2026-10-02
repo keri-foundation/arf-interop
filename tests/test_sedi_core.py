@@ -1016,3 +1016,22 @@ def test_an_all_zero_fraction_of_any_length_is_sams_form(fraction):
     moment = sedi.core_date({"issuedDate": {"value": f"2020-08-22T00:00:00{fraction}+00:00"}},
                             "issuedDate", required=True)
     assert moment == datetime.datetime(2020, 8, 22, tzinfo=datetime.UTC)
+
+
+async def test_a_wards_core_is_not_derived(lockbox, demo_bridge, raises_code):
+    """Codex on #11: its guardians group would sign a guardianship SAID into the evidence."""
+    graph = await Graph.issue(lockbox)
+    guardian = await graph.agent_registry.issue(
+        schema=graph.agency_schema, attributes={"agency": "Guardianship stand-in"},
+        issuee=graph.state.aid)
+    ward = await graph.core_registry.issue(
+        schema=graph.core_schema, attributes=_core_blocks(), issuee=graph.guy.aid,
+        edge={"utahAgent": {"n": _said(graph.agent), "s": graph.agency_schema, "o": "I2I"},
+              "guardians": {"o": "OR", "first": {"n": _said(guardian), "s": graph.agency_schema,
+                                                 "o": "NI2I"}}},
+        rules={"d": "", "l": ""}, compact_rules=True)
+    graph.core = ward
+    with raises_code(errors.WARD_CORE_NOT_DERIVED) as caught:
+        await _derive(graph, demo_bridge, await graph.issue_binding(),
+                      far=graph.far + [(guardian.acdc, guardian.chain)])
+    assert ward.said in caught.value.detail
