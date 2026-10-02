@@ -23,9 +23,10 @@ from .pipeline import RECENCY, _salt, strip_genus
 from .disclosures import Disclosure
 
 CORE_SCHEMAS = {
-    "EAyyREL1r5OL8Z9HGl47df26rn_JRLsC7PVDBH5RtwLs": "keripy 9a8b7aa7",
+    "ECxPtf9IpBUT1pRZK4eaLA8O2jlc1oXYioYjcHo09eUC": "keripy 80f77b73",
 }
-"""Sam Smith's Core at keripy 9a8b7aa7, which bakobo/schema carries byte for byte (@o4nwae2b).
+"""Sam Smith's Core at keripy 80f77b73, the frozen pin, which bakobo/schema carries byte for byte
+(@o4nwae2b, @qw57juu5).
 Bakobo's 0.2.0 amendment and Sam's earlier 0.1.0 are superseded, and the State issues neither."""
 
 CORE_CLAIMS = {

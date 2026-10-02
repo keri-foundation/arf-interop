@@ -35,8 +35,9 @@ from arf_interop.verify import verify_eaa
 VECTORS = pathlib.Path(__file__).parent / "vectors"
 CORE_0_1 = (VECTORS / "sedi-core-0.1.0.schema.json").read_bytes()
 CORE_0_2 = (VECTORS / "sedi-core-0.2.0.schema.json").read_bytes()
-CORE_SAM = (VECTORS / "sedi-core-9a8b7aa7.schema.json").read_bytes()
-"""Sam Smith's Core at keripy 9a8b7aa7, the only one derived from (@o4nwae2b)."""
+CORE_SAM = (VECTORS / "sedi-core-80f77b73.schema.json").read_bytes()
+"""Sam Smith's Core at keripy 80f77b73, the only one derived from (@qw57juu5)."""
+CORE_9A8B = (VECTORS / "sedi-core-9a8b7aa7.schema.json").read_bytes()
 BINDKEY_RAW = (VECTORS / "bindkey-private.schema.json").read_bytes()
 BINDKEY_RULES = json.loads((VECTORS / "bindkey-private.rules.json").read_text())
 ISS = "https://trust.bakobo.com/demo/reissuer"
@@ -317,6 +318,7 @@ def test_only_sams_current_core_is_accepted():
     assert set(sedi.CORE_SCHEMAS) == {json.loads(CORE_SAM)["$id"]}
     assert json.loads(CORE_0_1)["$id"] not in sedi.CORE_SCHEMAS
     assert json.loads(CORE_0_2)["$id"] not in sedi.CORE_SCHEMAS
+    assert json.loads(CORE_9A8B)["$id"] not in sedi.CORE_SCHEMAS
 
 
 async def test_a_compacted_block_is_withheld(lockbox, demo_bridge):
