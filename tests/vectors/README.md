@@ -97,3 +97,7 @@ bakobo/schema's `bindkey-private` 1.0.0, copied verbatim from `main` at `74bb4a8
 ## `foreign-evidence.schema.json` and `foreign-evidence.rules.json`
 
 bakobo/schema's `foreign-evidence` 1.0.0, copied verbatim from `main` at `74bb4a8` (2026-09-24), SAID `EH4PDqEiMgA6gO0hjC5bnbosnBdGjUKug60yhx9CtUAO`, and its rules document, SAID `ELGhB_hackGxbEGXJFS5joB4w1FsBHCxvYsF14cOltoL`. `tests/test_inbound.py` issues it for the Commission's test PID, and `tests/test_checks.py` holds its `checks` vocabulary equal to `verify.CHECKS`.
+
+## `sedi-guardian-80f77b73.schema.json` and `sedi-guardian.rules.json`
+
+The SEDI guardianship profile and its rules, copied verbatim from `bakobo/schema` at `cfcbdcc7` (`sedi-guardian/`). `tests/test_sedi_core.py` issues one so that a ward's Core verifies and the derivation's own refusal of it can be tested (`this.i` @qw57juu5).

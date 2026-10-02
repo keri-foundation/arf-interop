@@ -118,17 +118,17 @@ async def verify_core_for_derivation(*, acdc: bytes, tel: bytes | None, far, loc
     if not (isinstance(policy, str) and policy):
         raise errors.POLICY_MISSING()
     signer.check()
-    # Refused before verifying: a ward's guardianships would be signed into the evidence claim.
-    edges = serdering.SerderACDC(raw=strip_genus(acdc)).sad.get("e")
-    if isinstance(edges, dict) and "guardians" in edges:
-        raise errors.WARD_CORE_NOT_DERIVED(said=serdering.SerderACDC(raw=strip_genus(acdc)).said)
-
     verdict = await lockbox.verify_acdc(acdc=acdc, tel=tel, recency=recency, far=far)
     if verdict.schema not in CORE_SCHEMAS:
         raise errors.NOT_SEDI_CORE(said=verdict.said, schema=verdict.schema,
                                    accepted=", ".join(CORE_SCHEMAS))
 
-    section = serdering.SerderACDC(raw=strip_genus(acdc)).sad.get("a")
+    sad = serdering.SerderACDC(raw=strip_genus(acdc)).sad
+    # After verification, so the bytes are bounded and parsed (Codex on #11), and before anything
+    # is signed: a ward's guardianships would be signed into the evidence claim.
+    if isinstance(sad.get("e"), dict) and "guardians" in sad["e"]:
+        raise errors.WARD_CORE_NOT_DERIVED(said=verdict.said)
+    section = sad.get("a")
     # The Core's own shape first: a withheld attribute section has no issuee to bind to, and
     # judging the binding against nothing would report the wrong obstacle.
     if not isinstance(section, dict):

@@ -1021,17 +1021,35 @@ def test_an_all_zero_fraction_of_any_length_is_sams_form(fraction):
 async def test_a_wards_core_is_not_derived(lockbox, demo_bridge, raises_code):
     """Codex on #11: its guardians group would sign a guardianship SAID into the evidence."""
     graph = await Graph.issue(lockbox)
-    guardian = await graph.agent_registry.issue(
-        schema=graph.agency_schema, attributes={"agency": "Guardianship stand-in"},
-        issuee=graph.state.aid)
+    guardian_schema = lockbox.learn_schema(
+        raw=(VECTORS / "sedi-guardian-80f77b73.schema.json").read_bytes())
+    court = await graph.utah.create_registry()
+    instrument = await court.issue(schema=graph.agency_schema,
+                                   attributes={"agency": "Court appointment"},
+                                   issuee=graph.utah.aid)
+    gal_core = graph.core
+    guardian = await (await graph.utah.create_registry()).issue(
+        schema=guardian_schema, issuee=graph.guy.aid,
+        attributes={"ward": {"i": graph.guy.aid}, "basis": "courtGuardianIncapacitated",
+                    "fiduciary": "bestInterest",
+                    "recognition": {"authorityType": "court", "court": "Third District Court",
+                                    "caseNumber": "1", "orderDate": "2026-03-10",
+                                    "lettersReference": "L-1", "appointingState": "US-UT",
+                                    "registrationStatus": "native"},
+                    "effectiveDate": "2026-03-10", "reviewDueDate": "2027-03-10",
+                    "scope": ["healthCare"], "powers": ["read"]},
+        edge={"citizen": {"n": gal_core.said, "s": graph.core_schema, "o": "E1E"},
+              "authorization": {"n": _said(instrument), "s": graph.agency_schema, "o": "NI2I"}},
+        rules=json.loads((VECTORS / "sedi-guardian.rules.json").read_text())["d"])
     ward = await graph.core_registry.issue(
         schema=graph.core_schema, attributes=_core_blocks(), issuee=graph.guy.aid,
         edge={"utahAgent": {"n": _said(graph.agent), "s": graph.agency_schema, "o": "I2I"},
-              "guardians": {"o": "OR", "first": {"n": _said(guardian), "s": graph.agency_schema,
+              "guardians": {"o": "OR", "first": {"n": guardian.said, "s": guardian_schema,
                                                  "o": "NI2I"}}},
         rules={"d": "", "l": ""}, compact_rules=True)
+    far = [(guardian.acdc, guardian.chain), (gal_core.acdc, gal_core.chain),
+           (instrument.acdc, instrument.chain), *graph.far]
     graph.core = ward
     with raises_code(errors.WARD_CORE_NOT_DERIVED) as caught:
-        await _derive(graph, demo_bridge, await graph.issue_binding(),
-                      far=graph.far + [(guardian.acdc, guardian.chain)])
+        await _derive(graph, demo_bridge, await graph.issue_binding(), far=far)
     assert ward.said in caught.value.detail
