@@ -13,8 +13,9 @@ dependencies = [
     # fresh clone needs no credential setup; CI has no SSH key and rewrites this to HTTPS carrying
     # a Dependency Reader App token, which puts the cost of CI's credential model in CI. Same
     # arrangement as bakobo/witness. 4d472cc (heti#28) carries keripy sedi-substrate-v2, upstream
-    # 9a8b7aa7, and Sam Smith's SEDI schemas (@o4nwae2b).
-    "heti @ git+ssh://git@github.com/bakobo/heti@4d472cc525c681671d13a3041c75ded2b806999e",
+    # 9a8b7aa7, and Sam Smith's SEDI schemas (@o4nwae2b); 75de363 (heti#30) moves both to 80f77b73,
+    # the frozen pin.
+    "heti @ git+ssh://git@github.com/bakobo/heti@75de363c45bf6355cbc1b221a02aff69063cd7e4",
     # The JOSE layer, and the reason this is its own repo rather than a heti module: heti's
     # consumers should not inherit a JWS stack. joserfc rather than the alternatives because it
     # is the only one that registers x5c/x5u/x5t#S256 as known header parameters AND validates
