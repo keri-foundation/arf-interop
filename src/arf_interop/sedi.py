@@ -3,7 +3,9 @@
 The proxy reissuer verifies Guy's Core KERI-natively, walking its ``utahAgent`` edge to the Utah
 agent credential presented beside it, and only then signs a derivative under the X.509 leaf that
 certifies its own KEL-governed key. What a European verifier learns is that the reissuer vouches for
-these claims, having verified the named Core under the named policy (R5).
+these claims, having verified a Core of the named schema under the named policy (R5). Which Core it
+was is left out, since a SAID no verifier can resolve is only a key to join derivatives on
+(@03qrl9vj).
 """
 
 from __future__ import annotations
@@ -71,7 +73,10 @@ class VerifiedCore:
     expires_at: datetime.datetime
     """The whole-second UTC instant to encode as its end: exp, or validUntil."""
     evidence: dict
-    """The evidence claim both formats carry: the Core, its schema, the walked far nodes, the policy."""
+    """The evidence claim every format carries: the Core's schema, the walked far nodes, the policy.
+    Not the Core's SAID, which would let two verifiers match derivatives of one copy (@03qrl9vj)."""
+    said: str
+    """The verified Core's SAID, for refusals that name it; never signed into a derivative."""
 
 
 class X509Signer:
@@ -165,13 +170,12 @@ async def verify_core_for_derivation(*, acdc: bytes, tel: bytes | None, far, loc
                                            valid_until=valid_until.isoformat())
     evidence = {
         "type": EVIDENCE_TYPE,
-        "acdc": verdict.said,
         "schema": verdict.schema,
         "walked": list(verdict.walked or ()),
         "policy": policy,
     }
     return VerifiedCore(section=section, holder_key=holder_key, issued_at=start, expires_at=end,
-                        evidence=evidence)
+                        evidence=evidence, said=verdict.said)
 
 
 async def derive_sedi_core(*, acdc: bytes, tel: bytes | None, far, bridge, policy: str,

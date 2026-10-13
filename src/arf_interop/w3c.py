@@ -53,7 +53,6 @@ SEDI_CONTEXT = {
     "issuedDate": {"@id": VOCAB + "issuedDate", "@type": "http://www.w3.org/2001/XMLSchema#date"},
     "expirationDate": {"@id": VOCAB + "expirationDate",
                        "@type": "http://www.w3.org/2001/XMLSchema#date"},
-    "acdc": VOCAB + "acdc",
     "acdcSchema": VOCAB + "acdcSchema",
     # A set, not an @list: the order of walked far nodes means nothing, and Spruce ssi 0.16.0
     # canonicalizes an RDF list differently from pyld and Digital Bazaar's jsonld.js, which agree,
@@ -190,7 +189,7 @@ async def derive_sedi_core_w3c(*, acdc: bytes, tel: bytes | None, far, lockbox, 
     try:
         coring.Prefixer(qb64=holder)
     except (KeriError, TypeError, ValueError):
-        raise errors.CORE_UNTARGETED(said=core.evidence["acdc"], issuee=repr(holder)) from None
+        raise errors.CORE_UNTARGETED(said=core.said, issuee=repr(holder)) from None
     subject = {"id": SUBJECT_PREFIX + holder}
     for field, value in core_values(core.section, CLAIMS, DATES, core.issued_at.date()).items():
         subject[CLAIMS.get(field, field)] = (value.isoformat() if isinstance(value, datetime.date)
@@ -203,7 +202,7 @@ async def derive_sedi_core_w3c(*, acdc: bytes, tel: bytes | None, far, lockbox, 
         "validFrom": _xsd(core.issued_at),
         "validUntil": _xsd(core.expires_at),
         "credentialSubject": subject,
-        "evidence": [{"type": ["KeriAcdcVerification"], "acdc": evidence["acdc"],
+        "evidence": [{"type": ["KeriAcdcVerification"],
                       "acdcSchema": evidence["schema"], "walked": evidence["walked"],
                       "policy": evidence["policy"]}],
     }

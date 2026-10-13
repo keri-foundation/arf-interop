@@ -82,19 +82,18 @@ async def test_the_envelope_fields_do_not_become_claims(issued_credential, bridg
         assert structural not in verdict.claims
 
 
-async def test_the_derivative_records_the_credential_it_came_from(issued_credential, bridge):
-    """A derivative bound to its source, per the dossier spec's rule for one.
-
-    Without this the attestation is a free-floating assertion, and nobody holding it can get back
-    to the evidence or notice when that evidence is revoked.
-    """
+async def test_the_derivative_does_not_name_the_credential_it_came_from(issued_credential,
+                                                                        bridge):
+    """A SAID is the same in every derivative of one credential, so naming it would let two
+    verifiers match what the holder showed each of them; neither can resolve it (@03qrl9vj)."""
     token = await derive_from_acdc(
         acdc=issued_credential.acdc, tel=issued_credential.tel, bridge=bridge,
         vct="urn:bakobo:test", issuer="https://bakobo.test",
         issued_at=ISSUED, lifetime=datetime.timedelta(minutes=5),
     )
     verdict = verify_eaa(token=token, anchors=[bridge.anchor], now=SOON)
-    assert verdict.claims["source_said"] == issued_credential.said
+    assert "source_said" not in verdict.claims
+    assert issued_credential.said not in token
 
 
 async def test_salts_are_generated_and_differ_between_claims(issued_credential, bridge):
@@ -181,7 +180,7 @@ async def test_an_aggregate_source_becomes_an_attestation(issued_aggregate, brid
     assert verdict.claims["age_over_21"] is True
     assert verdict.claims["age_over_65"] is False
     assert verdict.claims["as_of"] == "2026-07-14"
-    assert verdict.claims["source_said"] == issued_aggregate.said
+    assert issued_aggregate.said not in token
 
 
 async def test_a_reduced_source_mints_a_reduced_derivative(issued_aggregate, bridge):
@@ -213,9 +212,7 @@ async def test_a_reduced_source_mints_a_reduced_derivative(issued_aggregate, bri
     assert "age_over_21" not in verdict.claims, "withheld at the source, so never minted"
     assert "age_over_65" not in verdict.claims
     assert "as_of" not in verdict.claims
-    assert verdict.claims["source_said"] == issued_aggregate.said, (
-        "reduction does not change the credential's SAID, so the derivative still names its source"
-    )
+    assert issued_aggregate.said not in token
 
 
 async def test_the_salts_are_the_issuers_own_nonces(issued_aggregate, bridge):

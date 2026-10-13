@@ -210,10 +210,11 @@ async def test_a_withheld_claim_is_absent_from_the_subject(lockbox, issuer):
     assert "birthDate" not in subject and subject["givenName"] == "Guy"
 
 
-async def test_the_evidence_names_the_core_and_the_policy(graph, lockbox, issuer):
+async def test_the_evidence_names_the_cores_schema_and_the_policy(graph, lockbox, issuer):
     evidence = (await _derive(graph, lockbox, issuer))["evidence"]
     assert evidence[0]["type"] == ["KeriAcdcVerification"] and evidence[0]["policy"] == POLICY
-    assert evidence[0]["acdc"].startswith("E") and evidence[0]["walked"]
+    assert evidence[0]["acdcSchema"] == graph.core_schema and evidence[0]["walked"]
+    assert "acdc" not in evidence[0], "the Core's SAID would join derivatives of one copy"
 
 
 async def test_validity_is_the_shared_paths_start_and_end(graph, lockbox, issuer):

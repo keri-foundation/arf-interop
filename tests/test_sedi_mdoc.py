@@ -150,11 +150,12 @@ async def test_a_withheld_birth_date_yields_no_birth_date_and_no_age_booleans(lo
     assert "given_name" in items
 
 
-async def test_the_evidence_element_names_the_core_and_the_policy(graph, ds_bridge, holder):
+async def test_the_evidence_element_names_the_cores_schema_and_the_policy(graph, ds_bridge,
+                                                                         holder):
     _, _, items, _ = _decoded(await _derive(graph, ds_bridge, holder))
     evidence = items["evidence"][0]["elementValue"]
     assert evidence["policy"] == POLICY and evidence["type"] == "keri-acdc-verification"
-    assert evidence["acdc"].startswith("E") and len(evidence["acdc"]) == 44
+    assert evidence["schema"] == graph.core_schema and "acdc" not in evidence
 
 
 async def test_every_element_is_digested_in_the_mso(graph, ds_bridge, holder):
