@@ -2,7 +2,7 @@
 
 The graph is Sam Smith's shape, issued for real through heti: Utah issues the state issuer a Utah
 agent credential, and the state issuer issues Guy's Core with a ``utahAgent`` edge whose operator is
-``I2I``. heti walks that edge only when the agent credential is presented beside the Core
+``DI2I``, as Sam's vectors and the demo carry it (one row keeps ``I2I``; @6ecn200l). heti walks that edge only when the agent credential is presented beside the Core
 (@5qe45mgn), so every positive row here passes it as a far node, and one row proves that leaving it
 out mints nothing.
 
@@ -35,8 +35,9 @@ from arf_interop.verify import verify_eaa
 VECTORS = pathlib.Path(__file__).parent / "vectors"
 CORE_0_1 = (VECTORS / "sedi-core-0.1.0.schema.json").read_bytes()
 CORE_0_2 = (VECTORS / "sedi-core-0.2.0.schema.json").read_bytes()
-CORE_SAM = (VECTORS / "sedi-core-80f77b73.schema.json").read_bytes()
-"""Sam Smith's Core at keripy 80f77b73, the only one derived from (@qw57juu5)."""
+CORE_SAM = (VECTORS / "sedi-core-927c0cb8.schema.json").read_bytes()
+"""Sam Smith's Core at keripy 927c0cb8, the only one derived from (@6ecn200l)."""
+CORE_80F7 = (VECTORS / "sedi-core-80f77b73.schema.json").read_bytes()
 CORE_9A8B = (VECTORS / "sedi-core-9a8b7aa7.schema.json").read_bytes()
 BINDKEY_RAW = (VECTORS / "bindkey-private.schema.json").read_bytes()
 BINDKEY_RULES = json.loads((VECTORS / "bindkey-private.rules.json").read_text())
@@ -110,10 +111,11 @@ def _said(issuance) -> str:
 
 
 class Graph:
-    """Utah -> state issuer (agent credential); state issuer -> Guy (Core, I2I to the agent)."""
+    """Utah -> state issuer (agent credential); state issuer -> Guy (Core, DI2I to the agent)."""
 
     @classmethod
-    async def issue(cls, lockbox, *, core_schema=CORE_SAM, attributes=None, issuee="guy"):
+    async def issue(cls, lockbox, *, core_schema=CORE_SAM, attributes=None, issuee="guy",
+                    operator="DI2I"):
         self = cls()
         self.lockbox = lockbox
         self.core_schema = lockbox.learn_schema(raw=core_schema)
@@ -130,7 +132,7 @@ class Graph:
         self.core = await self.core_registry.issue(
             schema=self.core_schema, attributes=blocks,
             issuee=self.guy.aid if issuee == "guy" else issuee,
-            edge={"utahAgent": {"n": _said(self.agent), "s": self.agency_schema, "o": "I2I"}},
+            edge={"utahAgent": {"n": _said(self.agent), "s": self.agency_schema, "o": operator}},
             rules={"d": "", "l": ""}, compact_rules=True)
         return self
 
@@ -319,6 +321,20 @@ def test_only_sams_current_core_is_accepted():
     assert json.loads(CORE_0_1)["$id"] not in sedi.CORE_SCHEMAS
     assert json.loads(CORE_0_2)["$id"] not in sedi.CORE_SCHEMAS
     assert json.loads(CORE_9A8B)["$id"] not in sedi.CORE_SCHEMAS
+    assert json.loads(CORE_80F7)["$id"] not in sedi.CORE_SCHEMAS
+    assert json.loads(CORE_SAM)["$id"] == "EN0JtdzBmFuTUzyJG9CXZhtdu-bW0V6L95bsVBzi-cY-"
+
+
+@pytest.mark.parametrize("operator", ["DI2I", "I2I"])
+async def test_a_core_derives_under_either_issuee_operator(lockbox, demo_bridge, operator):
+    """heti resolves delegators, so DI2I verifies as I2I does (@6ecn200l)."""
+    from keri.core import serdering
+
+    graph = await Graph.issue(lockbox, operator=operator)
+    assert serdering.SerderACDC(raw=sedi.strip_genus(graph.core.acdc)).sad["e"]["utahAgent"]["o"] \
+        == operator
+    derived = await _derive(graph, demo_bridge, await graph.issue_binding())
+    assert _parts(derived)[1]["_sd"]
 
 
 async def test_a_compacted_block_is_withheld(lockbox, demo_bridge):
@@ -1019,39 +1035,35 @@ def test_an_all_zero_fraction_of_any_length_is_sams_form(fraction):
 
 
 async def test_a_wards_core_is_not_derived(lockbox, demo_bridge, raises_code):
-    """Codex on #11: its guardians group would sign a guardianship SAID into the evidence."""
+    """Codex on #11: its guardians group would sign a guardianship SAID into the evidence. The
+    guardianship is Sam Smith's own at 927c0cb8: the state issues it to the parent, names the ward
+    by AID in a.ward, and edges it to the Utah agent credential alone (@6ecn200l)."""
     graph = await Graph.issue(lockbox)
     guardian_schema = lockbox.learn_schema(
-        raw=(VECTORS / "sedi-guardian-80f77b73.schema.json").read_bytes())
-    court = await graph.utah.create_registry()
-    instrument = await court.issue(schema=graph.agency_schema,
-                                   attributes={"agency": "Court appointment"},
-                                   issuee=graph.utah.aid)
-    gal_core = graph.core
-    guardian = await (await graph.utah.create_registry()).issue(
-        schema=guardian_schema, issuee=graph.guy.aid,
-        attributes={"ward": {"i": graph.guy.aid}, "basis": "courtGuardianIncapacitated",
-                    "fiduciary": "bestInterest",
-                    "recognition": {"authorityType": "court", "court": "Third District Court",
-                                    "caseNumber": "1", "orderDate": "2026-03-10",
-                                    "lettersReference": "L-1", "appointingState": "US-UT",
-                                    "registrationStatus": "native"},
-                    "effectiveDate": "2026-03-10", "reviewDueDate": "2027-03-10",
-                    "scope": ["healthCare"], "powers": ["read"]},
-        edge={"citizen": {"n": gal_core.said, "s": graph.core_schema, "o": "E1E"},
-              "authorization": {"n": _said(instrument), "s": graph.agency_schema, "o": "NI2I"}},
-        rules=json.loads((VECTORS / "sedi-guardian.rules.json").read_text())["d"])
+        raw=(VECTORS / "sedi-guardian-927c0cb8.schema.json").read_bytes())
+    assert guardian_schema == "EDJzXg34opr6-odFix6lpiccfHF7ksITHuIES_MQRH4b"
+    gal = await lockbox.mint(witnesses=(), toad=0)
+    guardian = await (await graph.state.create_registry()).issue(
+        schema=guardian_schema, issuee=gal.aid,
+        attributes={"role": "parent", "ward": graph.guy.aid,
+                    "issuedDate": _block("2012-06-21T00:00:00.000000+00:00"),
+                    "expirationDate": _block("2030-06-21T00:00:00.000000+00:00")},
+        edge={"utahAgent": {"n": _said(graph.agent), "s": graph.agency_schema, "o": "DI2I"}},
+        rules={"d": "", "l": ""}, compact_rules=True)
     ward = await graph.core_registry.issue(
         schema=graph.core_schema, attributes=_core_blocks(), issuee=graph.guy.aid,
-        edge={"utahAgent": {"n": _said(graph.agent), "s": graph.agency_schema, "o": "I2I"},
+        edge={"utahAgent": {"n": _said(graph.agent), "s": graph.agency_schema, "o": "DI2I"},
               "guardians": {"o": "OR", "first": {"n": guardian.said, "s": guardian_schema,
                                                  "o": "NI2I"}}},
         rules={"d": "", "l": ""}, compact_rules=True)
-    far = [(guardian.acdc, guardian.chain), (gal_core.acdc, gal_core.chain),
-           (instrument.acdc, instrument.chain), *graph.far]
     graph.core = ward
+    # The ward's Core verifies with its guardianship beside it; the refusal is the derivation's.
+    verdict = await lockbox.verify_acdc(acdc=ward.acdc, tel=ward.chain, recency=0.001,
+                                        far=[(guardian.acdc, guardian.chain), *graph.far])
+    assert guardian.said in verdict.walked
     with raises_code(errors.WARD_CORE_NOT_DERIVED) as caught:
-        await _derive(graph, demo_bridge, await graph.issue_binding(), far=far)
+        await _derive(graph, demo_bridge, await graph.issue_binding(),
+                      far=[(guardian.acdc, guardian.chain), *graph.far])
     assert ward.said in caught.value.detail
 
 

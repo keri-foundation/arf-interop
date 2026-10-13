@@ -78,13 +78,17 @@ for the reason `pyproject.toml` pins heti — a correctness claim is about a spe
 `bakobo/schema` changes the schema, its SAID changes with it, so a stale copy here announces itself
 as a SAID mismatch rather than passing quietly.
 
+## `sedi-core-927c0cb8.schema.json`
+
+Sam Smith's SEDI Core at keripy `927c0cb8`, the last re-pin planned before the Summit's 2026-10-16 freeze, copied verbatim from `bakobo/schema` at `06b60f02` (`sedi-core/sedi-core.schema.json`, SAID `EN0JtdzBmFuTUzyJG9CXZhtdu-bW0V6L95bsVBzi-cY-`). It differs from the revision below only in schema text: its `utahAgent` edge block no longer requires `d` and `u`, and four descriptions correct "Presense" to "Presence". `tests/test_sedi_core.py` issues Guy's Core under it with a `DI2I` `utahAgent` edge, as Sam's vectors carry it, and it is the only Core the derivation accepts (`this.i` @6ecn200l).
+
 ## `sedi-core-80f77b73.schema.json`
 
-Sam Smith's SEDI Core at keripy `80f77b73`, the Summit's frozen pin, copied verbatim from `bakobo/schema` at `cfcbdcc7` (`sedi-core/sedi-core.schema.json`, SAID `ECxPtf9IpBUT1pRZK4eaLA8O2jlc1oXYioYjcHo09eUC`). It adds an optional `guardians` edge group to the revision below and is the only Core the derivation accepts (`this.i` @qw57juu5).
+Sam Smith's SEDI Core at keripy `80f77b73`, copied verbatim from `bakobo/schema` at `cfcbdcc7` (`sedi-core/sedi-core.schema.json`, SAID `ECxPtf9IpBUT1pRZK4eaLA8O2jlc1oXYioYjcHo09eUC`). It adds an optional `guardians` edge group to the revision below. Superseded by the revision above; `tests/test_sedi_core.py` reads it only to check that the derivation refuses it (`this.i` @qw57juu5, @6ecn200l).
 
 ## `sedi-core-9a8b7aa7.schema.json`
 
-Sam Smith's SEDI Core at keripy `9a8b7aa7`, copied verbatim from `bakobo/schema` at `65809c85` (`sedi-core/sedi-core.schema.json`, SAID `EAyyREL1r5OL8Z9HGl47df26rn_JRLsC7PVDBH5RtwLs`). Superseded by the revision above; `tests/test_sedi_core.py` reads it only to check that the derivation refuses it. It adds a `nameSuffix` block and a `primary` flag to the earlier revisions below.
+Sam Smith's SEDI Core at keripy `9a8b7aa7`, copied verbatim from `bakobo/schema` at `65809c85` (`sedi-core/sedi-core.schema.json`, SAID `EAyyREL1r5OL8Z9HGl47df26rn_JRLsC7PVDBH5RtwLs`). Superseded by the revisions above; `tests/test_sedi_core.py` reads it only to check that the derivation refuses it. It adds a `nameSuffix` block and a `primary` flag to the earlier revisions below.
 
 ## `sedi-core-0.2.0.schema.json` and `sedi-core-0.1.0.schema.json`
 
@@ -98,6 +102,6 @@ bakobo/schema's `bindkey-private` 1.0.0, copied verbatim from `main` at `74bb4a8
 
 bakobo/schema's `foreign-evidence` 1.0.0, copied verbatim from `main` at `74bb4a8` (2026-09-24), SAID `EH4PDqEiMgA6gO0hjC5bnbosnBdGjUKug60yhx9CtUAO`, and its rules document, SAID `ELGhB_hackGxbEGXJFS5joB4w1FsBHCxvYsF14cOltoL`. `tests/test_inbound.py` issues it for the Commission's test PID, and `tests/test_checks.py` holds its `checks` vocabulary equal to `verify.CHECKS`.
 
-## `sedi-guardian-80f77b73.schema.json` and `sedi-guardian.rules.json`
+## `sedi-guardian-927c0cb8.schema.json`
 
-The SEDI guardianship profile and its rules, copied verbatim from `bakobo/schema` at `cfcbdcc7` (`sedi-guardian/`). `tests/test_sedi_core.py` issues one so that a ward's Core verifies and the derivation's own refusal of it can be tested (`this.i` @qw57juu5).
+Sam Smith's own Guardian schema at keripy `927c0cb8`, copied verbatim from `bakobo/schema` at `06b60f02` (`sedi-guardian/sedi-guardian.schema.json`, SAID `EDJzXg34opr6-odFix6lpiccfHF7ksITHuIES_MQRH4b`). It replaces Bakobo's guardian 3.0.0 and its rules document, which this directory carried until then. `tests/test_sedi_core.py` issues a parent guardianship under it so that a ward's Core verifies and the derivation's own refusal of it can be tested (`this.i` @qw57juu5, @6ecn200l).
