@@ -56,7 +56,7 @@ requires-dist = [
     { name = "bakobo-errors", git = "https://github.com/bakobo/errors?rev=cec417292463a6a4b9ff5485d2d01fb0eead100c" },
     { name = "cbor2", specifier = ">=5.6" },
     { name = "cryptography", specifier = ">=50" },
-    { name = "heti", git = "ssh://git@github.com/bakobo/heti?rev=75de363c45bf6355cbc1b221a02aff69063cd7e4" },
+    { name = "heti", git = "ssh://git@github.com/bakobo/heti?rev=2c3420f68382944b504bddc055fcfe7fb0ac813d" },
     { name = "joserfc", specifier = ">=1.7.4" },
     { name = "pyld", specifier = ">=3.3" },
 ]
@@ -477,8 +477,8 @@ wheels = [
 
 [[package]]
 name = "fiki"
-version = "0.5.0"
-source = { git = "https://github.com/bakobo/fiki?subdirectory=py&rev=9ccc07f#9ccc07ff99c920eaed436a7acfd28e1d1473f832" }
+version = "0.8.0"
+source = { git = "https://github.com/bakobo/fiki?subdirectory=py&rev=e3173da115bad1e3f45e08096c5991c89ccd0c7b#e3173da115bad1e3f45e08096c5991c89ccd0c7b" }
 dependencies = [
     { name = "cryptography" },
     { name = "http-sfv" },
@@ -514,7 +514,7 @@ wheels = [
 [[package]]
 name = "heti"
 version = "0.0.0"
-source = { git = "ssh://git@github.com/bakobo/heti?rev=75de363c45bf6355cbc1b221a02aff69063cd7e4#75de363c45bf6355cbc1b221a02aff69063cd7e4" }
+source = { git = "ssh://git@github.com/bakobo/heti?rev=2c3420f68382944b504bddc055fcfe7fb0ac813d#2c3420f68382944b504bddc055fcfe7fb0ac813d" }
 dependencies = [
     { name = "bakobo-errors" },
     { name = "fiki" },
@@ -753,7 +753,7 @@ wheels = [
 [[package]]
 name = "keri"
 version = "2.1.0.dev1"
-source = { git = "https://github.com/bakobo/keripy?rev=6f95d31487874a3c426ea06d470c268bf5997561#6f95d31487874a3c426ea06d470c268bf5997561" }
+source = { git = "https://github.com/bakobo/keripy?rev=910dcb350e63d3129c91345429c1fa10f2dae5e5#910dcb350e63d3129c91345429c1fa10f2dae5e5" }
 dependencies = [
     { name = "apispec" },
     { name = "blake3" },
