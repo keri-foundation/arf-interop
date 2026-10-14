@@ -53,7 +53,13 @@ SEDI_CONTEXT = {
     "issuedDate": {"@id": VOCAB + "issuedDate", "@type": "http://www.w3.org/2001/XMLSchema#date"},
     "expirationDate": {"@id": VOCAB + "expirationDate",
                        "@type": "http://www.w3.org/2001/XMLSchema#date"},
+    # Defined though no credential carries them any more (@03qrl9vj): canonicalization drops a
+    # field whose term is undefined, so without these a forged acdc or walked would leave the proof
+    # valid. walked is a set, not an @list: Spruce ssi 0.16.0 canonicalizes an RDF list differently
+    # from pyld and Digital Bazaar's jsonld.js, which agree (@i6ixxd5b, measured).
+    "acdc": VOCAB + "acdc",
     "acdcSchema": VOCAB + "acdcSchema",
+    "walked": VOCAB + "walked",
     "policy": {"@id": VOCAB + "policy", "@type": "@id"},
     **{f"ageOver{n}": {"@id": VOCAB + f"ageOver{n}",
                        "@type": "http://www.w3.org/2001/XMLSchema#boolean"}

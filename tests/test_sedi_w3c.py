@@ -218,6 +218,17 @@ async def test_the_evidence_names_the_cores_schema_and_the_policy(graph, lockbox
         "the Core's SAID and its agent credential's would each join derivatives of one copy")
 
 
+@pytest.mark.parametrize("term", ["acdc", "walked"])
+async def test_a_forged_evidence_term_the_vc_no_longer_carries_breaks_its_proof(graph, lockbox,
+                                                                              issuer, term):
+    """The context keeps both terms though nothing emits them: canonicalization drops a field whose
+    term is undefined, so a forged one would leave the proof valid (@03qrl9vj, codex on #14)."""
+    credential = await _derive(graph, lockbox, issuer)
+    assert _verifies(credential, issuer.facet)
+    credential["evidence"][0][term] = ["Eattacker"] if term == "walked" else "Eattacker"
+    assert not _verifies(credential, issuer.facet)
+
+
 async def test_validity_is_the_shared_paths_start_and_end(graph, lockbox, issuer):
     reading = _now() + datetime.timedelta(milliseconds=250)
     credential = await _derive(graph, lockbox, issuer, clock=lambda: reading)
