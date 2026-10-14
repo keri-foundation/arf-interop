@@ -73,8 +73,9 @@ class VerifiedCore:
     expires_at: datetime.datetime
     """The whole-second UTC instant to encode as its end: exp, or validUntil."""
     evidence: dict
-    """The evidence claim every format carries: the Core's schema, the walked far nodes, the policy.
-    Not the Core's SAID, which would let two verifiers match derivatives of one copy (@03qrl9vj)."""
+    """The evidence claim every format carries: the Core's schema and the policy. Not the Core's
+    SAID, nor the far nodes walked to verify it, either of which would let two verifiers match
+    derivatives of one copy (@03qrl9vj)."""
     said: str
     """The verified Core's SAID, for refusals that name it; never signed into a derivative."""
 
@@ -130,7 +131,7 @@ async def verify_core_for_derivation(*, acdc: bytes, tel: bytes | None, far, loc
 
     sad = serdering.SerderACDC(raw=strip_genus(acdc)).sad
     # After verification, so the bytes are bounded and parsed (Codex on #11), and before anything
-    # is signed: a ward's guardianships would be signed into the evidence claim.
+    # is signed: no act derives for a ward (@qw57juu5).
     if isinstance(sad.get("e"), dict) and "guardians" in sad["e"]:
         raise errors.WARD_CORE_NOT_DERIVED(said=verdict.said)
     section = sad.get("a")
@@ -171,7 +172,6 @@ async def verify_core_for_derivation(*, acdc: bytes, tel: bytes | None, far, loc
     evidence = {
         "type": EVIDENCE_TYPE,
         "schema": verdict.schema,
-        "walked": list(verdict.walked or ()),
         "policy": policy,
     }
     return VerifiedCore(section=section, holder_key=holder_key, issued_at=start, expires_at=end,

@@ -3,7 +3,8 @@
 
 The property is defined by population rather than by a list of fields. Two derivatives are minted
 from one Core copy for two verifiers, and a third from another resident's Core under the same state
-issuer, Utah agent credential and reissuer. A value both of the first two carry is innocent when the
+issuer and reissuer but an agent credential of its own, since nothing makes a state issuer reuse one
+and a value tied to it would otherwise pass for one the whole population shares. A value both of the first two carry is innocent when the
 third carries it too, since it then says nothing about the copy (iss, vct, the leaf, the schema, the
 policy, the minting second), or when it is an attribute value the holder disclosed. Anything else is
 a correlator. Every leaf is compared, so a field added later is covered without being named here.
@@ -38,20 +39,23 @@ ANN = {
 
 
 class Neighbour:
-    """Another resident's Core, issued by the same state issuer under the same agent credential."""
+    """Another resident's Core, issued by the same state issuer under its own agent credential."""
 
-    def __init__(self, graph, aid, core, binding):
+    def __init__(self, aid, core, binding, agent):
         self.core, self.binding, self.aid = core, binding, aid
-        self.far = graph.far
+        self.far = [(agent.acdc, agent.chain)]
 
 
 async def _neighbour(graph) -> Neighbour:
     resident = await graph.lockbox.mint(witnesses=(), toad=0)
+    agent = await graph.agent_registry.issue(
+        schema=graph.agency_schema, attributes={"agency": "Driver License Division"},
+        issuee=graph.state.aid)
     core = await graph.core_registry.issue(
         schema=graph.core_schema, attributes=_core_blocks(**ANN), issuee=resident.aid,
-        edge={"utahAgent": {"n": _said(graph.agent), "s": graph.agency_schema, "o": "DI2I"}},
+        edge={"utahAgent": {"n": _said(agent), "s": graph.agency_schema, "o": "DI2I"}},
         rules={"d": "", "l": ""}, compact_rules=True)
-    return Neighbour(graph, resident.aid, core, await graph.issue_binding(issuer=resident))
+    return Neighbour(resident.aid, core, await graph.issue_binding(issuer=resident), agent)
 
 
 def _leaves(value) -> set[str]:
@@ -116,7 +120,8 @@ async def test_two_sd_jwt_derivatives_of_one_copy_share_nothing_the_holder_did_n
     first = await _derive(graph, demo_bridge, one, issued_at=moment)
     second = await _derive(graph, demo_bridge, two, issued_at=moment)
     population = await _derive(graph, demo_bridge, neighbour.binding, issued_at=moment,
-                               acdc=neighbour.core.acdc, tel=neighbour.core.chain)
+                               acdc=neighbour.core.acdc, tel=neighbour.core.chain,
+                               far=neighbour.far)
 
     assert _correlators(_sdjwt(first), _sdjwt(second), _sdjwt(population)) == set()
 
@@ -129,7 +134,8 @@ async def test_two_mdoc_derivatives_of_one_copy_share_nothing_the_holder_did_not
     first = await _derive_mdoc(graph, ds_bridge, one, clock=lambda: moment)
     second = await _derive_mdoc(graph, ds_bridge, two, clock=lambda: moment)
     population = await _derive_mdoc(graph, ds_bridge, neighbour.binding, clock=lambda: moment,
-                                    acdc=neighbour.core.acdc, tel=neighbour.core.chain)
+                                    acdc=neighbour.core.acdc, tel=neighbour.core.chain,
+                                    far=neighbour.far)
 
     assert _correlators(_mdoc(first), _mdoc(second), _mdoc(population)) == set()
 
@@ -145,7 +151,8 @@ async def test_a_w3c_derivative_of_one_copy_is_linked_by_its_subject_alone(graph
     second = await _derive_w3c(graph, lockbox, issuer,
                                clock=lambda: moment + datetime.timedelta(seconds=1))
     population = await _derive_w3c(graph, lockbox, issuer, clock=lambda: moment,
-                                   acdc=neighbour.core.acdc, tel=neighbour.core.chain)
+                                   acdc=neighbour.core.acdc, tel=neighbour.core.chain,
+                                   far=neighbour.far)
 
     def parts(credential):
         subject = {k: v for k, v in credential["credentialSubject"].items() if k != "id"}
@@ -168,10 +175,11 @@ async def test_no_derivative_carries_the_cores_said(graph, demo_bridge, ds_bridg
     assert said.encode() not in issuer_signed
 
 
-async def test_the_evidence_keeps_the_schema_the_walked_agent_and_the_policy(graph, demo_bridge):
-    """What survives: "verified per policy Y" (R5), from a Core of this schema, through this agent."""
+async def test_the_evidence_keeps_the_schema_and_the_policy_alone(graph, demo_bridge):
+    """What survives: "verified per policy Y" (R5), from a Core of this schema. Not the walked agent
+    credential, which is per copy whenever the state issuer issues one per Core."""
     from .test_sedi_core import _parts
 
     _, payload = _parts(await _derive(graph, demo_bridge, await graph.issue_binding()))
     assert payload["evidence"] == [{"type": sedi.EVIDENCE_TYPE, "schema": graph.core_schema,
-                                    "walked": [_said(graph.agent)], "policy": POLICY}]
+                                    "policy": POLICY}]

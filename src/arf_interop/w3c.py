@@ -54,10 +54,6 @@ SEDI_CONTEXT = {
     "expirationDate": {"@id": VOCAB + "expirationDate",
                        "@type": "http://www.w3.org/2001/XMLSchema#date"},
     "acdcSchema": VOCAB + "acdcSchema",
-    # A set, not an @list: the order of walked far nodes means nothing, and Spruce ssi 0.16.0
-    # canonicalizes an RDF list differently from pyld and Digital Bazaar's jsonld.js, which agree,
-    # so a list made every ssi check fail with "invalid signature" (@i6ixxd5b, measured).
-    "walked": VOCAB + "walked",
     "policy": {"@id": VOCAB + "policy", "@type": "@id"},
     **{f"ageOver{n}": {"@id": VOCAB + f"ageOver{n}",
                        "@type": "http://www.w3.org/2001/XMLSchema#boolean"}
@@ -203,8 +199,7 @@ async def derive_sedi_core_w3c(*, acdc: bytes, tel: bytes | None, far, lockbox, 
         "validUntil": _xsd(core.expires_at),
         "credentialSubject": subject,
         "evidence": [{"type": ["KeriAcdcVerification"],
-                      "acdcSchema": evidence["schema"], "walked": evidence["walked"],
-                      "policy": evidence["policy"]}],
+                      "acdcSchema": evidence["schema"], "policy": evidence["policy"]}],
     }
     return _sign(credential, facet, signer.method, _xsd(core.issued_at))
 

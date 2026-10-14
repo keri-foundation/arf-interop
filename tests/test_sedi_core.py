@@ -273,14 +273,13 @@ async def test_iss_is_the_leaf_san(graph, lockbox, holder):
     assert payload["iss"] == other
 
 
-async def test_evidence_names_the_cores_schema_the_walked_agent_and_the_policy(
-        graph, demo_bridge, holder):
-    """Not the Core itself, whose SAID would join every derivative of one copy (@03qrl9vj)."""
+async def test_evidence_names_the_cores_schema_and_the_policy(graph, demo_bridge, holder):
+    """Not the Core itself, nor the agent credential walked to verify it, whose SAIDs would each
+    join every derivative of one copy (@03qrl9vj)."""
     _, payload = _parts(await _derive(graph, demo_bridge, holder))
     assert payload["evidence"] == [{
         "type": sedi.EVIDENCE_TYPE,
         "schema": graph.core_schema,
-        "walked": [_said(graph.agent)],
         "policy": POLICY,
     }]
     assert "source_said" not in payload
