@@ -96,14 +96,17 @@ async def derive_from_acdc(*, acdc: bytes, bridge, vct: str, issuer: str,
     ``bridge`` carries the lockbox that verifies, the facet whose key signs, and the certificate
     chain that publishes that key. Verification comes first and its refusal is not caught.
 
-    The derivative records its source's SAID, so it stays bound to the evidence behind it. Without
-    that a holder cannot get back to the credential and nobody can notice when it is revoked.
+    The derivative does not name its source. A SAID is the same in every derivative of one
+    credential, so carrying it would let two verifiers match what the holder showed each of them,
+    and neither can resolve it anyway (@03qrl9vj). The holder knows what they derived from, and a
+    revocation after the mint is answered by the lifetime ceiling rather than by tracing.
     """
-    verdict = await bridge.lockbox.verify_acdc(acdc=acdc, tel=tel, recency=recency)
+    await bridge.lockbox.verify_acdc(acdc=acdc, tel=tel, recency=recency)
 
     section = _section(acdc)
     # An aggregate hands its own nonces through as salts; an attribute map has none to hand, so
-    # the mint generates them. @a575agir holds why the first is the stronger of the two.
+    # the mint generates them. @a575agir holds why the first is the stronger of the two; it is also
+    # the one whose digests repeat across derivatives of one aggregate (~6adm).
     disclosures = (
         disclosures_from_aggregate(section) if isinstance(section, list)
         else disclosures_from_attributes(section)
@@ -119,7 +122,6 @@ async def derive_from_acdc(*, acdc: bytes, bridge, vct: str, issuer: str,
         issued_at=issued_at,
         lifetime=lifetime,
         holder_key=holder_key,
-        claims={"source_said": verdict.said},
     )
 
 

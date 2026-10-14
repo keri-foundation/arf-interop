@@ -273,14 +273,13 @@ async def test_iss_is_the_leaf_san(graph, lockbox, holder):
     assert payload["iss"] == other
 
 
-async def test_evidence_names_the_core_its_schema_the_walked_agent_and_the_policy(
-        graph, demo_bridge, holder):
+async def test_evidence_names_the_cores_schema_and_the_policy(graph, demo_bridge, holder):
+    """Not the Core itself, nor the agent credential walked to verify it, whose SAIDs would each
+    join every derivative of one copy (@03qrl9vj)."""
     _, payload = _parts(await _derive(graph, demo_bridge, holder))
     assert payload["evidence"] == [{
         "type": sedi.EVIDENCE_TYPE,
-        "acdc": _said(graph.core),
         "schema": graph.core_schema,
-        "walked": [_said(graph.agent)],
         "policy": POLICY,
     }]
     assert "source_said" not in payload
@@ -604,7 +603,7 @@ async def test_the_eu_library_accepts_the_derivative_under_the_demo_root(
     code, verdict = _ask(await _derive(graph, demo_bridge, holder), demo_bridge.root)
     assert code == 0, verdict.get("error")
     assert verdict["claims"]["given_name"] == "Guy"
-    assert verdict["claims"]["evidence"][0]["acdc"] == _said(graph.core)
+    assert verdict["claims"]["evidence"][0]["schema"] == graph.core_schema
     assert "jdk:san-bound-to-iss" in verdict["checks"]
 
 
