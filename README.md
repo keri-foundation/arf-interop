@@ -1,13 +1,15 @@
 # arf-interop
 
-[![CI](https://github.com/bakobo/arf-interop/actions/workflows/ci.yml/badge.svg)](https://github.com/bakobo/arf-interop/actions/workflows/ci.yml)
+[![CI](https://github.com/keri-foundation/arf-interop/actions/workflows/ci.yml/badge.svg)](https://github.com/keri-foundation/arf-interop/actions/workflows/ci.yml)
 
 Mint EU-consumable derivatives from KERI/ACDC evidence, and verify them coming back.
+
+> **Incubating.** arf-interop was developed at [Bakobo](https://bakobo.com) for contribution to the KERI Foundation, and is published here under Apache-2.0. Interfaces may still change, and the confirmed defects still open are listed in [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md). It builds on [heti](https://github.com/keri-foundation/heti) for KERI/ACDC verification and uses [demo-ca](https://github.com/keri-foundation/demo-ca) as its test X.509 authority. To contribute, see [`CONTRIBUTING.md`](CONTRIBUTING.md); to report a vulnerability, [`SECURITY.md`](SECURITY.md).
 
 Given an ACDC that has been verified KERI-natively, this produces a short-lived **SD-JWT VC** a
 European relying party can consume — an electronic attestation of attributes in eIDAS 2's own
 terms, signed under an X.509 identity whose key lifecycle is governed by a KERI AID. It is the
-outbound half of the [interop program](https://github.com/bakobo/interop).
+outbound half of Bakobo's KERI-to-EU interoperability work.
 
 Doctrine in one line: lossless ACDC master, lossy derivatives on demand; the derivative is short-
 lived, bound to its source, and issued by the **bridging party** rather than by the holder.
@@ -19,9 +21,8 @@ reads eight real European credentials from two of the Commission's issuer enviro
 produces tokens from KERI-governed keys, and the Commission's own Kotlin library accepts them
 ([`tools/eu-oracle`](tools/eu-oracle) — run it locally; the committed attestation goes stale after
 ninety days and CI says so). Seventeen findings have been closed, six of them by a machine rather
-than by reading. A four-lens review on 2026-08-31 opened twelve more, five of them blocking; they
-are in the `tick` ledger and in
-[`reviews/2026-08-31-hardening-tranche`](reviews/2026-08-31-hardening-tranche).
+than by reading. A review on 2026-08-31 opened twelve more. The open ones a user needs to
+know about are in [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md).
 
 Three documents, in the order to read them:
 
@@ -55,10 +56,9 @@ heti's `e4ed997` closed that gap, and the stand-in is deleted rather than kept a
 - **Correctness is proved against a foreign implementation**, never against our own verifier
   agreeing with our own minter. See @olymsor.
 
-The legal groundwork sits in
-[`bakobo/interop docs/eidas-arf-interop-story-2026-08-27.md`](https://github.com/bakobo/interop),
-with primary sources in [`bakobo/eidas-eudi`](https://github.com/bakobo/eidas-eudi). This repo
-links to those and asserts nothing they do not support.
+The primary legal sources are collected in
+[`bakobo/eidas-eudi`](https://github.com/bakobo/eidas-eudi). This repo asserts nothing they do
+not support.
 
 ## From a fresh clone to passing tests
 
@@ -71,8 +71,4 @@ uv run pytest    # run the suite with the 100% branch-coverage gate
 
 ## Work items
 
-In the `tick` ledger (`tick ls`). Program-level items live in
-[`bakobo/interop`](https://github.com/bakobo/interop) — **two ledgers, and they are not
-synchronised.** An item can be open there and closed here; before proposing work from either,
-check the other. `interop`'s ledger is where the legal, admissions and standards-tracking items
-live, and several of its EU-axis rows were closed by code in this repo.
+Open defects a user should know about are listed in [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md).

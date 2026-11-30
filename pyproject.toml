@@ -9,14 +9,8 @@ authors = [{ name = "Bakobo" }]
 dependencies = [
     # heti verifies the ACDC and holds the KEL-governed signing key. Pinned to a commit for the
     # same reason heti pins keripy: this repo's correctness claims are about a specific substrate.
-    # SSH rather than HTTPS because heti is private and every Bakobo developer has SSH keys, so a
-    # fresh clone needs no credential setup; CI has no SSH key and rewrites this to HTTPS carrying
-    # a Dependency Reader App token, which puts the cost of CI's credential model in CI. Same
-    # arrangement as bakobo/witness. 4d472cc (heti#28) carries keripy sedi-substrate-v2, upstream
-    # 9a8b7aa7, and Sam Smith's SEDI schemas (@o4nwae2b); 75de363 (heti#30) moves both to 80f77b73
-    # (@qw57juu5); c9f7c71 (heti#43) moves both to 927c0cb8, the last re-pin planned before the
-    # Summit's 2026-10-16 freeze (@6ecn200l).
-    "heti @ git+ssh://git@github.com/bakobo/heti@c9f7c7144e2a6433389c2f2139c9038edae07e27",
+    # The pin carries Sam Smith's SEDI schemas at keripy 927c0cb8 (@6ecn200l).
+    "heti @ git+https://github.com/keri-foundation/heti@3cceaa198b785b0eef59a3511c2217c5ee3f3f79",
     # The JOSE layer, and the reason this is its own repo rather than a heti module: heti's
     # consumers should not inherit a JWS stack. joserfc rather than the alternatives because it
     # is the only one that registers x5c/x5u/x5t#S256 as known header parameters AND validates
@@ -57,10 +51,10 @@ dev = [
     # R7. Pinned exactly, because an oracle that silently changes between runs is not one. It never
     # reads the MSO's validityInfo, which tests/test_sedi_mdoc.py records rather than hides.
     "pymdoccbor==1.4.0",
-    # The demo CA (bakobo/demo-ca), so the SEDI Core rows sign under a leaf issued by the same
+    # The demo CA (keri-foundation/demo-ca), so the SEDI Core rows sign under a leaf issued by the same
     # profile code the summit uses rather than a look-alike built here. Dev-only: the mint takes
-    # whatever certificate it is handed and never issues one. Private, so pinned by SSH like heti.
-    "demo-ca @ git+ssh://git@github.com/bakobo/demo-ca@091eb5da7c6b51c1c4e7fb4eefd59d6280948bdc",
+    # whatever certificate it is handed and never issues one. Pinned to a commit like heti.
+    "demo-ca @ git+https://github.com/keri-foundation/demo-ca@aa2e8cee2dbbc4dc1b2c9df59d55f719c0ecfcb8",
 ]
 
 [build-system]

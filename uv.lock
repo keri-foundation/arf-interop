@@ -56,14 +56,14 @@ requires-dist = [
     { name = "bakobo-errors", git = "https://github.com/bakobo/errors?rev=cec417292463a6a4b9ff5485d2d01fb0eead100c" },
     { name = "cbor2", specifier = ">=5.6" },
     { name = "cryptography", specifier = ">=50" },
-    { name = "heti", git = "ssh://git@github.com/bakobo/heti?rev=c9f7c7144e2a6433389c2f2139c9038edae07e27" },
+    { name = "heti", git = "https://github.com/keri-foundation/heti?rev=3cceaa198b785b0eef59a3511c2217c5ee3f3f79" },
     { name = "joserfc", specifier = ">=1.7.4" },
     { name = "pyld", specifier = ">=3.3" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "demo-ca", git = "ssh://git@github.com/bakobo/demo-ca?rev=091eb5da7c6b51c1c4e7fb4eefd59d6280948bdc" },
+    { name = "demo-ca", git = "https://github.com/keri-foundation/demo-ca?rev=aa2e8cee2dbbc4dc1b2c9df59d55f719c0ecfcb8" },
     { name = "hypothesis", specifier = ">=6.100" },
     { name = "pymdoccbor", specifier = "==1.4.0" },
     { name = "pytest", specifier = ">=8" },
@@ -427,7 +427,7 @@ wheels = [
 [[package]]
 name = "demo-ca"
 version = "0.0.0"
-source = { git = "ssh://git@github.com/bakobo/demo-ca?rev=091eb5da7c6b51c1c4e7fb4eefd59d6280948bdc#091eb5da7c6b51c1c4e7fb4eefd59d6280948bdc" }
+source = { git = "https://github.com/keri-foundation/demo-ca?rev=aa2e8cee2dbbc4dc1b2c9df59d55f719c0ecfcb8#aa2e8cee2dbbc4dc1b2c9df59d55f719c0ecfcb8" }
 dependencies = [
     { name = "bakobo-errors" },
     { name = "blake3" },
@@ -514,7 +514,7 @@ wheels = [
 [[package]]
 name = "heti"
 version = "0.0.0"
-source = { git = "ssh://git@github.com/bakobo/heti?rev=c9f7c7144e2a6433389c2f2139c9038edae07e27#c9f7c7144e2a6433389c2f2139c9038edae07e27" }
+source = { git = "https://github.com/keri-foundation/heti?rev=3cceaa198b785b0eef59a3511c2217c5ee3f3f79#3cceaa198b785b0eef59a3511c2217c5ee3f3f79" }
 dependencies = [
     { name = "bakobo-errors" },
     { name = "fiki" },

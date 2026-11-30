@@ -3,15 +3,15 @@
 ## Bakobo engineering standards
 
 How every Bakobo repo builds is governed by cross-cutting standards, canonical in the sibling
-[`bakobo/dev`](../dev) repo. If `../dev` is not checked out beside this one, clone it before design
-work: `git clone --depth 1 https://github.com/bakobo/dev`. Always on:
+[`bakobo/dev`](../dev) repo. That repo is not public; [`CONTRIBUTING.md`](CONTRIBUTING.md) restates what governs an outside
+contribution. Always on:
 
 - **Intent-first** development and **strict TDD at 100% branch coverage of new code** — see the
   sections below and [`dev/methodology.md`](../dev/methodology.md). A new `this.i` node's id is a
   `nid:` — 8 digit-first bech32 characters minted by `i id` or `i add` and never typed or generated
   any other way; a legacy `id:` (base32, hand-made, older) is grandfathered and never rewritten.
 - **Fail closed.** Untrusted input never carries authority; when something can't be checked, the
-  effect does not land ([`org` principle 8](../org/design/purpose-and-principles.md)).
+  effect does not land ([principle 8](../dev/principles.md)).
 - **High-quality errors.** Every error carries a stable symbolic code, says whether retrying could
   help (permanent vs. transient), and reads as complete, plain sentences in the house voice — never
   "something went wrong." Full standard: [`dev/standards/error-handling.md`](../dev/standards/error-handling.md).

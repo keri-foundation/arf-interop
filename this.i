@@ -29,7 +29,8 @@ Mint EU-consumable derivatives from KERI/ACDC evidence = goal:
         because it deletes a certificate-hosting endpoint, a fetch, an SSRF surface and a set of
         network-failure branches from the verifier. Tradeoff: every token carries its chain, so
         tokens are larger, and rotating the chain means reminting rather than reposting.
-        Evidence: bakobo/interop docs/eidas-arf-interop-story-2026-08-27.md §2.1, §3.2.
+        Evidence: a legal analysis of eIDAS 2 and the ARF kept outside this repo (2026-08-27,
+        §2.1, §3.2), over the primary sources collected in bakobo/eidas-eudi.
     Correctness is proved against a foreign implementation, not against ourselves = decision:
       id: olymsor
       why: >

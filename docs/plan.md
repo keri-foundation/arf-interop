@@ -28,9 +28,9 @@ both built after it was written.*
 
 ---
 
-*Originally written 2026-08-28. The legal ground under this is
-[`bakobo/interop docs/eidas-arf-interop-story-2026-08-27.md`](../../interop/docs/eidas-arf-interop-story-2026-08-27.md);
-the repo's own reasoning is in [`this.i`](../this.i). This file is the sequence, the oracles, and
+*Originally written 2026-08-28. The legal ground under this is a
+legal analysis kept outside this repo, over the primary sources in
+[`bakobo/eidas-eudi`](https://github.com/bakobo/eidas-eudi); the repo's own reasoning is in [`this.i`](../this.i). This file is the sequence, the oracles, and
 what counts as done.*
 
 ---
@@ -179,7 +179,7 @@ mint.
 
 *Also decide here:* `typ`. Draft-18 wants `dc+sd-jwt`; `vc+sd-jwt` is now a **W3C**-registered
 media type, so emitting it claims someone else's registration. Mint `dc+sd-jwt`, accept both on
-ingest (`bakobo/interop` tick `7ytt`).
+ingest.
 
 *Success:* a verifier that knows nothing about KERI validates the token end to end from the chain
 in the header alone; `exp` is short; `cnf` binds a holder key when one is supplied.
@@ -202,15 +202,14 @@ CA. The first two compose and are the cheap combination for a KERI-aware counter
 the only one that reaches an X.509-only verifier, at the cost of rebuilding a CA.
 
 *Success:* a test proves the certificate is anchored in the KEL and that rotating the AID forces
-certificate rotation. Feeds `bakobo/interop` tick `3dsq`.
+certificate rotation.
 
 ### M5 — It round-trips
 
 Verify an SD-JWT VC we did not mint.
 
 *Trust anchors are two jobs, not one.* TS 119 612 trusted lists now carry only QEAA providers;
-everything else moved to a TS 119 602 List of Trusted Entities that no Python library parses
-(`bakobo/interop` tick `4c56`). pyHanko has the only correct TS 119 612 implementation, anchored
+everything else moved to a TS 119 602 List of Trusted Entities that no Python library parses. pyHanko has the only correct TS 119 612 implementation, anchored
 to the certificates published in OJ C/2026/1944 — but it *collects* non-fatal errors rather than
 raising, so it must sit behind a narrow interface tested against a recorded fixture rather than
 against the network, or the coverage gate will be met by paths nobody exercised.

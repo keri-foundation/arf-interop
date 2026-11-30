@@ -7,9 +7,10 @@ Trust anchors are injected rather than fetched. That is how every mdoc and VC li
 it is also the honest split here: *using* an anchor is this module's job, and *sourcing* one from
 an EU trusted list is a separate problem with a separate shape. TS 119 612 lists now carry only
 QEAA providers; everything else moved to a TS 119 602 List of Trusted Entities that no Python
-library parses (`bakobo/interop` tick 4c56).
+library parses.
 
-What this does not do is check revocation. Named in the module rather than left to be discovered.
+Revocation is checked only when the caller passes a status_resolver or crl_resolver; those paths
+are tested in tests/test_status.py and tests/test_crl.py; their known gaps are in KNOWN-ISSUES.md.
 """
 
 import datetime
@@ -242,7 +243,7 @@ def test_an_oversized_presentation_is_refused_before_it_is_parsed(foreign_issuer
         verify_eaa(token=token, anchors=[foreign_issuer.anchor], now=SOON)
 
 
-# --- panel findings, 2026-08-28 review (reviews/2026-08-28-m1-m5-complete/) ---
+# --- review findings, 2026-08-28 ---
 
 def test_a_non_ca_certificate_cannot_act_as_an_issuer(forger, raises_code):
     """SEC-F1. **Issuer impersonation, and the worst thing the panel found.**

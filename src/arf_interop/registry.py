@@ -1,4 +1,4 @@
-"""The JOSE header policy, shared by the mint and the verifier (`bakobo/interop` tick 3njv).
+"""The JOSE header policy, shared by the mint and the verifier.
 
 One registry for both directions, because the two questions it answers are the same question:
 which header parameters may appear, and how large may the header be. Configuring them separately

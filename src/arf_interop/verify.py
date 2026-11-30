@@ -3,7 +3,7 @@
 Trust anchors are injected. Using an anchor is this module's job; sourcing one from an EU trusted
 list is a different problem with a different shape, and one no Python library currently solves for
 the list that matters most — TS 119 612 now carries only QEAA providers, and everything else moved
-to a TS 119 602 List of Trusted Entities (`bakobo/interop` tick 4c56).
+to a TS 119 602 List of Trusted Entities.
 
 What is checked, precisely, because a verifier that silently skips one is worse than one that has
 none — the first invites reliance the second never asks for.
@@ -285,7 +285,7 @@ held equal by a test, so an evidence record can only name a check this verifier 
 CREDENTIAL_TYPES = ("dc+sd-jwt", "vc+sd-jwt")
 """``dc+sd-jwt`` is draft-18's media type; ``vc+sd-jwt`` is what issuers predating the rename emit.
 
-Both are accepted on ingest and only the first is minted (`bakobo/interop` tick 7ytt). Checking at
+Both are accepted on ingest and only the first is minted. Checking at
 all is the point: the EUDI stack signs status lists, request objects and wallet attestations with
 the same PKI, and without this any of them replays as a credential.
 """

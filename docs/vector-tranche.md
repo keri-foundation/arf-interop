@@ -45,7 +45,7 @@ here should touch that repo.
 
 **Scoped and unbuilt: trust-anchor sourcing.** Anchors are injected, which is correct for a library
 and insufficient for a deployment. TS 119 612 now carries only QEAA providers and the TS 119 602
-LoTE that carries everything else has no Python implementation (`bakobo/interop` tick `4c56`).
+LoTE that carries everything else has no Python implementation.
 
 **Two smaller things, both cheap.** `vct` and type metadata resolution is declined on the record
 below and worth revisiting if we ever consume a credential type we do not already know. And the
