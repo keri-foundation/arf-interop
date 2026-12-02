@@ -528,6 +528,10 @@ def _check_extent(document) -> None:
     size = 0
     while pending:
         value, depth = pending.pop()
+        # Depth first, so a container past the bound is refused for that before its contents are
+        # judged (gemini, in review).
+        if depth > MAX_CANONICAL_DEPTH and isinstance(value, (dict, list, tuple)):
+            raise errors.CANONICAL_TOO_DEEP(limit=MAX_CANONICAL_DEPTH)
         if isinstance(value, str):
             size += len(value) + 2
         elif isinstance(value, dict):
@@ -549,8 +553,6 @@ def _check_extent(document) -> None:
         if size > MAX_CANONICAL_BYTES:
             raise errors.CANONICAL_TOO_LARGE(size=size, limit=MAX_CANONICAL_BYTES)
         if isinstance(value, (dict, list, tuple)):
-            if depth > MAX_CANONICAL_DEPTH:
-                raise errors.CANONICAL_TOO_DEEP(limit=MAX_CANONICAL_DEPTH)
             pending.extend((child, depth + 1) for child in children)
 
 

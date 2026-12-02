@@ -176,6 +176,18 @@ def test_a_document_past_the_depth_bound_is_refused(raises_code):
         w3c._canonical(_nested(w3c.MAX_CANONICAL_DEPTH + 1))
 
 
+@pytest.mark.parametrize("innermost", [{"@context": {}}, {1: "v"}], ids=["inline-context", "non-json"])
+def test_a_container_past_the_depth_bound_is_refused_for_depth_before_anything_else(
+        innermost, raises_code):
+    """Gemini's hostile pass: the walk judged a container's contents before its depth, so one past
+    the bound was refused under the code for whatever it carried rather than CANONICAL_TOO_DEEP."""
+    value = innermost
+    for _ in range(w3c.MAX_CANONICAL_DEPTH - 1):
+        value = [value]
+    with raises_code(errors.CANONICAL_TOO_DEEP):
+        w3c._canonical({"http://example.org/p": value})
+
+
 def test_a_document_deeper_than_the_stack_is_refused_and_not_a_recursion_error(raises_code):
     deep = leaf = []
     for _ in range(200_000):
