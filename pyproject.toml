@@ -24,7 +24,10 @@ dependencies = [
     "cbor2>=5.6",
     # JSON-LD canonicalization (URDNA2015/RDFC-1.0) for the W3C VC's eddsa-rdfc-2022 proof
     # (@i6ixxd5b), against contexts vendored in src/arf_interop/contexts and never fetched.
-    "pyld>=3.3",
+    # Pinned exactly: w3c._BoundedRDFC carries its own copy of pyld 3.3.0's N-degree hashing with a
+    # work budget in it, since no released pyld bounds that step (@95528re3), so any other version
+    # must be re-read against the copy before it is admitted.
+    "pyld==3.3.0",
     # The shared error machinery. Every Bakobo error carries a stable symbolic code, and the
     # package refuses an illegal one where it is declared rather than where it is raised.
     "bakobo-errors @ git+https://github.com/bakobo/errors@cec417292463a6a4b9ff5485d2d01fb0eead100c",

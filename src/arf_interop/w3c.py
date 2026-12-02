@@ -20,6 +20,7 @@ import reprlib
 from keri.core import coring, indexing
 from keri.kering import KeriError
 from pyld import jsonld
+from pyld.canon import URDNA2015, permutations
 
 from . import errors
 from .governance import _anchored_at
@@ -299,9 +300,8 @@ def verify_sedi_w3c(credential, *, issuer: str, issuer_document: bytes,
     unsigned = {k: v for k, v in credential.items() if k != "proof"}
     options = {"@context": credential["@context"],
                **{k: v for k, v in proof.items() if k != "proofValue"}}
-    loader = _loader()
-    data = (hashlib.sha256(_canonical(options, loader)).digest()
-            + hashlib.sha256(_canonical(unsigned, loader)).digest())
+    data = (hashlib.sha256(_canonical(options)).digest()
+            + hashlib.sha256(_canonical(unsigned)).digest())
     if not coring.Verfer(raw=key, code=coring.MtrDex.Ed25519).verify(signature, data):
         raise errors.DI_SIGNATURE_INVALID(method=method)
     return unsigned
@@ -463,9 +463,163 @@ def _unmultibase(text, *, limit: int) -> bytes | None:
     return b"\0" * zeros + number.to_bytes((number.bit_length() + 7) // 8, "big")
 
 
-def _canonical(document: dict, loader=None) -> bytes:
-    return jsonld.normalize(document, {"algorithm": "URDNA2015", "format": "application/n-quads",
-                                       "documentLoader": loader or _loader()}).encode("utf-8")
+# --- the canonicalization door (@95528re3) ---
+
+MAX_CANONICAL_DEPTH = 32
+"""Containers a document may nest, counting its own top-level object, and counting a caller's
+tuples as arrays because json.dumps does. A credential this repo writes nests four. Checked first,
+so that serializing the document to measure it cannot exhaust the stack."""
+
+MAX_CANONICAL_BYTES = 65_536
+"""A flood guard on the compact UTF-8 JSON, checked before expansion. A credential this repo writes
+is about 2 kB; the corpus's shallow, wide document of 68,012 bytes is refused by it, and one at the
+bound canonicalizes."""
+
+WORK_PER_QUAD = 64
+MAX_WORK = 65_536
+"""RDFC-1.0's work budget: WORK_PER_QUAD units for every quad in the dataset, never more than
+MAX_WORK. The unit is charged inside N-degree hashing: one per quad a call reads, and for each
+permutation one plus the size of the issuer it copies plus the number of nodes it walks. At 64 a
+quad every positive case of the W3C RDFC-1.0 test suite canonicalizes except 044 to 046, its
+"poison - evil" graphs, while symmetric graphs of five or more blank nodes are refused within
+milliseconds. The cap is what bounds a small poison graph padded
+with cheap quads to buy itself budget."""
+
+
+def _canonical(document: dict) -> bytes:
+    """RDFC-1.0 N-Quads of ``document``, and the only way into the canonicalizer, for minting and
+    verifying alike. Depth, size and inline contexts in one walk, then the exact size, then work.
+    The bounds are refused with ``e.input.range.`` codes, because each is a deterministic function
+    of the document."""
+    _check_extent(document)
+    try:
+        size = len(json.dumps(document, separators=(",", ":"), ensure_ascii=False,
+                              allow_nan=False).encode("utf-8"))
+    except (TypeError, ValueError):  # UnicodeEncodeError, for a lone surrogate, is a ValueError
+        raise errors.CANONICAL_NOT_JSON() from None
+    if size > MAX_CANONICAL_BYTES:
+        raise errors.CANONICAL_TOO_LARGE(size=size, limit=MAX_CANONICAL_BYTES)
+    # The pinned loader always, and never a caller's: the inline-context refusal assumes every URL
+    # is either a vendored context or refused (glm, in review).
+    dataset = jsonld.to_rdf(document, {"documentLoader": _loader()})
+    quads = sum(len(triples) for triples in dataset.values())
+    canonicalizer = _BoundedRDFC(min(WORK_PER_QUAD * quads, MAX_WORK))
+    return canonicalizer.main(dataset, {"format": "application/n-quads"}).encode("utf-8")
+
+
+def _check_extent(document) -> None:
+    """Depth, a lower bound on the compact size, and the contexts, in one walk without recursion.
+
+    The size is counted per occurrence, so containers that share children are counted as often as
+    json.dumps would write them, and the walk stops at the bound rather than following them all
+    (codex, in review). Each occurrence is counted at no more than it serializes to, so a document the
+    walk refuses is one json.dumps would have measured past the bound too."""
+    pending = [(document, 1)]
+    size = 0
+    while pending:
+        value, depth = pending.pop()
+        if isinstance(value, str):
+            size += len(value) + 2
+        elif isinstance(value, dict):
+            if not all(isinstance(key, str) for key in value):
+                raise errors.CANONICAL_NOT_JSON()  # json.dumps would coerce them; JSON-LD would not
+            children = value.values()
+            size += 1 + sum(len(key) + 4 for key in value) if value else 2
+            # By presence, not value: a null @context resets the active context (Copilot, in review).
+            if "@context" in value and not _is_context_urls(value["@context"]):
+                raise errors.CANONICAL_INLINE_CONTEXT()
+        elif isinstance(value, (list, tuple)):  # json.dumps recurses into a tuple too
+            children = value
+            size += 1 + len(value) if value else 2
+        elif isinstance(value, int) and not isinstance(value, bool):
+            # At most the decimal digits json.dumps would write, without converting (glm, in review).
+            size += max(1, value.bit_length() * 3 // 10)
+        else:
+            size += 1
+        if size > MAX_CANONICAL_BYTES:
+            raise errors.CANONICAL_TOO_LARGE(size=size, limit=MAX_CANONICAL_BYTES)
+        if isinstance(value, (dict, list, tuple)):
+            if depth > MAX_CANONICAL_DEPTH:
+                raise errors.CANONICAL_TOO_DEEP(limit=MAX_CANONICAL_DEPTH)
+            pending.extend((child, depth + 1) for child in children)
+
+
+def _is_context_urls(context) -> bool:
+    """A context the door admits: a URL, or a list of URLs. An object would be an inline context,
+    which the loader's allowlist cannot see and whose terms can multiply the document in expansion
+    (codex, in review)."""
+    if isinstance(context, str):
+        return True
+    return isinstance(context, list) and all(isinstance(item, str) for item in context)
+
+
+class _BoundedRDFC(URDNA2015):
+    """pyld 3.3.0's RDFC-1.0, with a work budget checked inside N-degree hashing.
+
+    pyld offers no limit, so :meth:`hash_n_degree_quads` is pyld 3.3.0's own (canon.py, steps 1 to
+    6 of RDFC-1.0 §4.8), changed only by the two calls to :meth:`_spend`. pyproject pins pyld
+    exactly for that reason, and a test holds the output equal to ``jsonld.normalize``'s. rdf-
+    canonize's maxWorkFactor counts calls instead; ported that way, its factor 2 still refuses
+    suite cases 044 to 046 under pyld, whose permutation order prunes less, and a call's cost grows
+    with the graph, so a count of calls bounds no wall-clock time (@95528re3)."""
+
+    def __init__(self, budget: int):
+        super().__init__()
+        self.budget = self.remaining = budget
+
+    def _spend(self, units: int) -> None:
+        self.remaining -= units
+        if self.remaining < 0:
+            raise errors.CANONICAL_WORK_EXCEEDED(budget=self.budget)
+
+    def hash_n_degree_quads(self, id_, issuer):
+        self._spend(len(self.blank_node_info[id_]["quads"]))
+        hash_to_related = self.create_hash_to_related(id_, issuer)
+        md = self.create_hash()
+        for hash_, blank_nodes in sorted(hash_to_related.items()):
+            md.update(hash_.encode("utf8"))
+            chosen_path = ""
+            chosen_issuer = None
+            for permutation in permutations(blank_nodes):
+                self._spend(1 + len(issuer.order) + len(permutation))
+                issuer_copy = copy.deepcopy(issuer)
+                path = ""
+                recursion_list = []
+                skip = False
+                for related in permutation:
+                    if self.canonical_issuer.has_id(related):
+                        path += self.canonical_issuer.get_id(related)
+                    else:
+                        if not issuer_copy.has_id(related):
+                            recursion_list.append(related)
+                        path += issuer_copy.get_id(related)
+                    if _beyond(path, chosen_path):
+                        skip = True
+                        break
+                if skip:
+                    continue
+                for related in recursion_list:
+                    result = self.hash_n_degree_quads(related, issuer_copy)
+                    path += issuer_copy.get_id(related)
+                    path += "<" + result["hash"] + ">"
+                    issuer_copy = result["issuer"]
+                    if _beyond(path, chosen_path):
+                        skip = True
+                        break
+                if skip:
+                    continue
+                if len(chosen_path) == 0 or path < chosen_path:
+                    chosen_path = path
+                    chosen_issuer = issuer_copy
+            md.update(chosen_path.encode("utf8"))
+            issuer = chosen_issuer
+        return {"hash": md.hexdigest(), "issuer": issuer}
+
+
+def _beyond(path: str, chosen_path: str) -> bool:
+    """RDFC-1.0 §4.8 steps 5.4.4.3 and 5.4.5.5: this permutation can no longer beat the chosen
+    one."""
+    return len(chosen_path) != 0 and len(path) >= len(chosen_path) and path > chosen_path
 
 
 def _loader():

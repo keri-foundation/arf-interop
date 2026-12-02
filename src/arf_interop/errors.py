@@ -967,3 +967,50 @@ VALIDITY_INVERTED = ErrorCode(
     hint="Checked before any leeway is applied: leeway widens both ends, so a window that ends a "
          "few seconds before it starts would otherwise hold at a moment between them (review).",
 )
+
+# --- the canonicalization door (@95528re3) ---
+
+CANONICAL_TOO_DEEP = ErrorCode(
+    "e.input.range.jsonld.depth.f",
+    "That document nests deeper than I will canonicalize.",
+    detail="It nests more than {limit} levels deep.",
+    args=("limit",),
+    hint="Checked first and without recursion, so that measuring the document's size cannot run "
+         "out of stack. A credential this repo writes is four levels deep.",
+)
+
+CANONICAL_NOT_JSON = ErrorCode(
+    "e.input.format.jsonld.json.f",
+    "That document is not JSON, so I will not canonicalize it.",
+    hint="It holds a key that is not a string, or a value strict JSON has no form for, such as a "
+         "set, NaN, the infinity json.loads makes of 1e999, or text with a lone surrogate.",
+)
+
+CANONICAL_INLINE_CONTEXT = ErrorCode(
+    "e.input.format.jsonld.context.inline.f",
+    "That document carries an inline @context, and I canonicalize only under contexts named by "
+    "URL.",
+    hint="A URL is loaded from a pinned, vendored copy or refused; an inline context is neither, "
+         "and its terms can redefine the document or expand it far past the size bound. Name the "
+         "context by a URL the loader pins.",
+)
+
+CANONICAL_TOO_LARGE = ErrorCode(
+    "e.input.range.jsonld.size.f",
+    "That document is larger than I will canonicalize.",
+    detail="Its compact JSON is at least {size} bytes, and the bound is {limit}.",
+    args=("size", "limit"),
+    hint="The bound is a flood guard, checked before JSON-LD expansion begins. A credential this "
+         "repo writes is about 2 kB, and canonicalization's cost grows at least with size.",
+)
+
+CANONICAL_WORK_EXCEEDED = ErrorCode(
+    "e.input.range.jsonld.work.f",
+    "Canonicalizing that document would take more work than I will spend on it.",
+    detail="RDFC-1.0's N-degree hashing exhausted its budget of {budget} units.",
+    args=("budget",),
+    hint="Blank nodes whose references are symmetric make RDFC-1.0 recurse over their "
+         "permutations, so a document of a few hundred bytes can cost seconds (Fujie and Suzuki, "
+         "arXiv:2611.04461). The budget is counted inside the algorithm, so the work stops when it "
+         "runs out, and the same document is refused on every machine.",
+)

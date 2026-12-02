@@ -58,7 +58,7 @@ requires-dist = [
     { name = "cryptography", specifier = ">=50" },
     { name = "heti", git = "https://github.com/keri-foundation/heti?rev=3cceaa198b785b0eef59a3511c2217c5ee3f3f79" },
     { name = "joserfc", specifier = ">=1.7.4" },
-    { name = "pyld", specifier = ">=3.3" },
+    { name = "pyld", specifier = "==3.3.0" },
 ]
 
 [package.metadata.requires-dev]

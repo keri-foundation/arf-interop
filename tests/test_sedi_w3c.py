@@ -248,13 +248,22 @@ async def test_the_proof_is_eddsa_rdfc_2022_by_the_documents_method(graph, lockb
     assert _verifies(credential, issuer.facet)
 
 
+def _bare_canonical(document: dict) -> bytes:
+    from pyld import jsonld
+
+    return jsonld.normalize(document, {"algorithm": "URDNA2015", "format": "application/n-quads",
+                                       "documentLoader": w3c._loader()}).encode("utf-8")
+
+
 def _verifies(credential: dict, facet) -> bool:
     proof = credential["proof"]
     options = {"@context": credential["@context"],
                **{k: v for k, v in proof.items() if k != "proofValue"}}
     unsigned = {k: v for k, v in credential.items() if k != "proof"}
-    data = (hashlib.sha256(w3c._canonical(options)).digest()
-            + hashlib.sha256(w3c._canonical(unsigned)).digest())
+    # The bare check a verifier without our door would make: pyld's own canonicalization, under the
+    # pinned loader, so a forgery the door refuses (an inline context) still shows what it defeats.
+    data = (hashlib.sha256(_bare_canonical(options)).digest()
+            + hashlib.sha256(_bare_canonical(unsigned)).digest())
     raw = coring.Verfer(qb64=facet.key_state.keys[0]).raw
     try:
         ed25519.Ed25519PublicKey.from_public_bytes(raw).verify(_unbase58(proof["proofValue"]), data)
