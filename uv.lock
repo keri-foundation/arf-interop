@@ -32,6 +32,7 @@ version = "0.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "bakobo-errors" },
+    { name = "cachetools" },
     { name = "cbor2" },
     { name = "cryptography" },
     { name = "heti" },
@@ -54,6 +55,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "bakobo-errors", git = "https://github.com/bakobo/errors?rev=cec417292463a6a4b9ff5485d2d01fb0eead100c" },
+    { name = "cachetools", specifier = ">=5" },
     { name = "cbor2", specifier = ">=5.6" },
     { name = "cryptography", specifier = ">=50" },
     { name = "heti", git = "https://github.com/keri-foundation/heti?rev=3cceaa198b785b0eef59a3511c2217c5ee3f3f79" },

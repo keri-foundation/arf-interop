@@ -16,11 +16,14 @@ import json
 import pathlib
 import re
 import reprlib
+import threading
 
 from keri.core import coring, indexing
 from keri.kering import KeriError
+from cachetools import LRUCache
 from pyld import jsonld
 from pyld.canon import URDNA2015, permutations
+from pyld.context_resolver import ContextResolver
 
 from . import errors
 from .governance import _anchored_at
@@ -500,8 +503,15 @@ def _canonical(document: dict) -> bytes:
     if size > MAX_CANONICAL_BYTES:
         raise errors.CANONICAL_TOO_LARGE(size=size, limit=MAX_CANONICAL_BYTES)
     # The pinned loader always, and never a caller's: the inline-context refusal assumes every URL
-    # is either a vendored context or refused (glm, in review).
-    dataset = jsonld.to_rdf(document, {"documentLoader": _loader()})
+    # is either a vendored context or refused (glm, in review). The resolver is ours too, over a cache
+    # only that loader fills, never pyld's process-wide one (@2zt6jlu7).
+    loader = _loader()
+
+    def static(url, options=None):  # the tag is what makes pyld keep a context in the cache
+        return {**loader(url, options), "tag": "static"}
+
+    dataset = jsonld.to_rdf(document, {"documentLoader": static,
+                                       "contextResolver": ContextResolver(_context_cache(), static)})
     quads = sum(len(triples) for triples in dataset.values())
     canonicalizer = _BoundedRDFC(min(WORK_PER_QUAD * quads, MAX_WORK))
     return canonicalizer.main(dataset, {"format": "application/n-quads"}).encode("utf-8")
@@ -526,8 +536,8 @@ def _check_extent(document) -> None:
             children = value.values()
             size += 1 + sum(len(key) + 4 for key in value) if value else 2
             # By presence, not value: a null @context resets the active context (Copilot, in review).
-            if "@context" in value and not _is_context_urls(value["@context"]):
-                raise errors.CANONICAL_INLINE_CONTEXT()
+            if "@context" in value:
+                _check_context(value["@context"])
         elif isinstance(value, (list, tuple)):  # json.dumps recurses into a tuple too
             children = value
             size += 1 + len(value) if value else 2
@@ -542,6 +552,18 @@ def _check_extent(document) -> None:
             if depth > MAX_CANONICAL_DEPTH:
                 raise errors.CANONICAL_TOO_DEEP(limit=MAX_CANONICAL_DEPTH)
             pending.extend((child, depth + 1) for child in children)
+
+
+def _check_context(context) -> None:
+    """A context the door admits names pinned contexts only. An object would be inline, which the
+    loader's allowlist cannot see and whose terms can multiply the document in expansion (codex, in
+    review); a string outside CONTEXTS would be fetched, or answered from pyld's cache by whatever key
+    an earlier call stored there (codex, in review)."""
+    if not _is_context_urls(context):
+        raise errors.CANONICAL_INLINE_CONTEXT()
+    for url in [context] if isinstance(context, str) else context:
+        if url not in CONTEXTS:
+            raise errors.CANONICAL_UNPINNED_CONTEXT(found=_echo(url), pinned=sorted(CONTEXTS))
 
 
 def _is_context_urls(context) -> bool:
@@ -622,29 +644,54 @@ def _beyond(path: str, chosen_path: str) -> bool:
     return len(chosen_path) != 0 and len(path) >= len(chosen_path) and path > chosen_path
 
 
+CONTEXT_CACHE_SIZE = 32
+"""Room for the two pinned contexts and the scoped contexts inside them, 13 entries today, with
+headroom. The keys can only be those, since only the pinned loader fills the cache; the bound
+holds regardless."""
+
+_LOCAL = threading.local()
+"""Each thread's cache of pyld's resolved and processed contexts, and the pins it was filled
+under (@2zt6jlu7). Per thread, because cachetools' LRU reorders itself on every read."""
+
+
+def _context_cache() -> LRUCache:
+    if not hasattr(_LOCAL, "cache"):
+        _LOCAL.cache, _LOCAL.pins = LRUCache(maxsize=CONTEXT_CACHE_SIZE), ()
+    return _LOCAL.cache
+
+
 def _loader():
     """Vendored contexts only, each checked against its pin. A URL outside them is refused, never
-    fetched."""
+    fetched.
+
+    The bytes are checked on every call, warm cache or cold, and parsed only when pyld asks for
+    them. The thread's cache is emptied when the pins differ from the ones it was filled under, so
+    it never serves one pin's contexts under another."""
     pinned = _pinned_contexts()
+    pins = tuple(sorted((url, digest) for url, (_, digest) in CONTEXTS.items()))
+    cache = _context_cache()
+    if pins != _LOCAL.pins:
+        cache.clear()
+        _LOCAL.pins = pins
 
     def loader(url, options=None):
         if url not in pinned:
             raise jsonld.JsonLdError(f"refusing to fetch {url}", "loading document failed")
-        return {"contextUrl": None, "documentUrl": url, "document": pinned[url]}
+        return {"contextUrl": None, "documentUrl": url, "document": json.loads(pinned[url])}
 
     return loader
 
 
 def _pinned_contexts() -> dict:
-    """Every vendored context, read once and checked against its pin before any is used. Checked
-    here rather than in the loader, because pyld rewraps a loader's exception as its own."""
+    """Every vendored context's bytes, read once and checked against its pin before any is used.
+    Checked here rather than in the loader, because pyld rewraps a loader's exception as its own."""
     pinned = {}
     for url, (path, expected) in CONTEXTS.items():
         raw = path.read_bytes()
         actual = hashlib.sha256(raw).hexdigest()
         if actual != expected:
             raise errors.CONTEXT_DIGEST_MISMATCH(url=url, expected=expected, actual=actual)
-        pinned[url] = json.loads(raw)
+        pinned[url] = raw
     return pinned
 
 

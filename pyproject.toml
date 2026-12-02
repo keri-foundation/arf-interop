@@ -28,6 +28,9 @@ dependencies = [
     # work budget in it, since no released pyld bounds that step (@95528re3), so any other version
     # must be re-read against the copy before it is admitted.
     "pyld==3.3.0",
+    # The bounded cache w3c keeps pyld's processed contexts in (@2zt6jlu7). pyld already depends on
+    # it; named here because w3c imports it directly.
+    "cachetools>=5",
     # The shared error machinery. Every Bakobo error carries a stable symbolic code, and the
     # package refuses an illegal one where it is declared rather than where it is raised.
     "bakobo-errors @ git+https://github.com/bakobo/errors@cec417292463a6a4b9ff5485d2d01fb0eead100c",

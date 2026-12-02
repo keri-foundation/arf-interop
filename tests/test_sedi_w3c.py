@@ -403,11 +403,20 @@ async def test_a_modified_vendored_context_is_refused(graph, lockbox, issuer, tm
         await _derive(graph, lockbox, issuer)
 
 
-async def test_canonicalization_never_fetches_a_context(raises_code):
+async def test_canonicalization_never_fetches_a_context(raises_code, monkeypatch):
+    def fetch(*args, **kwargs):
+        raise AssertionError("an unpinned context reached pyld")
+    monkeypatch.setattr(w3c.jsonld, "to_rdf", fetch)
+    with raises_code(errors.CANONICAL_UNPINNED_CONTEXT):
+        w3c._canonical({"@context": "https://example.org/elsewhere", "name": "x"})
+
+
+def test_the_loader_still_refuses_an_unpinned_url():
+    """The door refuses first; the loader is the second wall behind it."""
     from pyld import jsonld
 
     with pytest.raises(jsonld.JsonLdError):
-        w3c._canonical({"@context": "https://example.org/elsewhere", "name": "x"})
+        w3c._loader()("https://example.org/elsewhere")
 
 
 # --- oracle 1: Digital Bazaar (Node), in CI ---

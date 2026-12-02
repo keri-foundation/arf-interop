@@ -1017,6 +1017,16 @@ CANONICAL_INLINE_CONTEXT = ErrorCode(
          "context by a URL the loader pins.",
 )
 
+CANONICAL_UNPINNED_CONTEXT = ErrorCode(
+    "e.input.format.jsonld.context.unpinned.f",
+    "That document names a context I have no pinned copy of, so I will not canonicalize it.",
+    detail="It names {found}, and the only contexts I load are {pinned}.",
+    args=("found", "pinned"),
+    hint="Contexts load only from vendored files checked against their SHA-256, never from the "
+         "network, and the door refuses any other name before JSON-LD processing starts, so the "
+         "answer cannot depend on what an earlier canonicalization left cached (@2zt6jlu7).",
+)
+
 CANONICAL_TOO_LARGE = ErrorCode(
     "e.input.range.jsonld.size.f",
     "That document is larger than I will canonicalize.",

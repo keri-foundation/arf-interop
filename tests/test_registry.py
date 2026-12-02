@@ -116,6 +116,7 @@ RAISED_BY = {
     "CANONICAL_TOO_DEEP": "test_canon_bound.py",
     "CANONICAL_NOT_JSON": "test_canon_bound.py",
     "CANONICAL_INLINE_CONTEXT": "test_canon_bound.py",
+    "CANONICAL_UNPINNED_CONTEXT": "test_context_cache.py",
     "CANONICAL_TOO_LARGE": "test_canon_bound.py",
     "CANONICAL_WORK_EXCEEDED": "test_canon_bound.py",
     "DISALLOWED_ALGORITHM": "test_attacks.py",
