@@ -356,9 +356,8 @@ def test_an_honest_hand_built_kb_jwt_verifies(foreign_issuer, holder_pair):
 def _exactly(issuer, size: int) -> str:
     """A genuine token of exactly ``size`` bytes, padded inside a vouched disclosure.
 
-    Padded in a disclosure rather than in the signed payload, because joserfc caps the payload it
-    will verify at 128000 bytes, below this repo's door; padding there would test joserfc's bound
-    rather than ours.
+    Padded in a disclosure rather than in the signed payload, so the row exercises the door with
+    the issuer JWT at an ordinary size; the payload's own bound is the row after these two.
     """
     for clear in range(4):
         base = _base_claims(pad="x" * clear)
@@ -384,6 +383,37 @@ def test_a_token_exactly_at_the_size_bound_verifies(foreign_issuer):
 def test_a_token_one_byte_past_the_size_bound_is_refused(foreign_issuer, raises_code):
     with raises_code(errors.OVERSIZE_TOKEN):
         _verify(foreign_issuer, _exactly(foreign_issuer, MAX_TOKEN_BYTES + 1))
+
+
+def test_a_signed_payload_past_joserfcs_default_cap_but_inside_the_door_verifies(foreign_issuer):
+    """@0dn2tvtq. The door is the only size bound on the verify path.
+
+    joserfc's stock registry refuses a payload segment over 128000 bytes, and this verifier
+    reported that as BAD_SIGNATURE: a size refusal wearing a forgery's code, for a token the door
+    had just admitted. A payload of about 150 KB, in a token well under the door, now verifies.
+    """
+    token = _sign_payload(foreign_issuer, _base_claims(pad="x" * 150_000), [])
+    body = token.split("~")[0].split(".")[1]
+    assert 128_000 < len(body) and len(token.encode()) < MAX_TOKEN_BYTES
+    assert len(_verify(foreign_issuer, token).claims["pad"]) == 150_000
+
+
+def test_an_oversized_compact_jws_never_reaches_joserfc(foreign_issuer, raises_code, monkeypatch):
+    """GHSA for joserfc < 1.7.6: its compact-JWS size guard split and allocated the attacker's
+    segments before refusing them. That alert is harmless on this path only if our door runs first,
+    so this pins that it does: joserfc is replaced with something that fails the test if called,
+    and the oversized token, its bulk in the issuer JWT's own segments, is still refused by code.
+    """
+    from arf_interop import verify
+
+    def reached(*_, **__):  # pragma: no cover - reaching it is the failure
+        raise AssertionError("joserfc saw a token the door should have refused")
+
+    monkeypatch.setattr(verify.jws, "deserialize_compact", reached)
+    monkeypatch.setattr(verify.jws, "extract_compact", reached)
+    issuer_jwt = ".".join(["A" * (MAX_TOKEN_BYTES // 2)] * 3)
+    with raises_code(errors.OVERSIZE_TOKEN):
+        _verify(foreign_issuer, f"{issuer_jwt}~")
 
 
 def _nested(levels: int) -> dict:

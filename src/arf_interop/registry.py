@@ -61,9 +61,15 @@ def registry() -> JWSRegistry:
     A fresh instance per call: ``max_header_length`` is mutable, so a shared one is a global a
     caller could quietly retune for everybody.
     """
+    from .verify import MAX_TOKEN_BYTES  # here, not at the top: verify imports this module
+
     made = JWSRegistry(algorithms=list(ALGORITHMS))
     made.max_header_length = MAX_HEADER_BYTES
-    # max_payload_length stays at joserfc's 128000, below verify.MAX_TOKEN_BYTES.
+    # The door's bound (@0dn2tvtq). A payload segment is a substring of the presentation, so at the
+    # door's value joserfc's cap cannot bind on anything the door admitted. Left at joserfc's
+    # 128000, a payload between the two was refused in here and surfaced as BAD_SIGNATURE, a
+    # forgery's code for a size. The header and signature caps still can, and do.
+    made.max_payload_length = MAX_TOKEN_BYTES
     # Narrowed to the same list as demand_admissible, so joserfc's own check backs ours up rather
     # than admitting the seven names ours refuses.
     made.header_registry = {name: made.header_registry[name] for name in HEADERS}
