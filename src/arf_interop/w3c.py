@@ -405,8 +405,8 @@ def _check_shape(credential: dict) -> None:
     """Every member where :func:`derive_sedi_core_w3c` puts it, with the JSON type it writes.
 
     This is the safe mode pyld 3.3.0 lacks and more: a member outside the allowlist is refused, so
-    no term the pinned contexts leave undefined can reach canonicalization and drop out of it
-   , and a member inside it cannot be re-encoded into another JSON form of the same
+    no term the pinned contexts leave undefined can reach canonicalization and drop out of it,
+    and a member inside it cannot be re-encoded into another JSON form of the same
     quad. The @context, proof, issuer and window are checked before this."""
     if set(credential) != CREDENTIAL_MEMBERS:
         raise errors.OFF_SHAPE(path="$", reason=f"has the members {_echo(list(credential))}, not "

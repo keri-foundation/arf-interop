@@ -987,7 +987,7 @@ VALIDITY_INVERTED = ErrorCode(
     detail="validFrom is {start} and validUntil is {end}.",
     args=("start", "end"),
     hint="Checked before any leeway is applied: leeway widens both ends, so a window that ends a "
-         "few seconds before it starts would otherwise hold at a moment between them (review).",
+         "few seconds before it starts would otherwise hold at a moment between them.",
 )
 
 # --- the canonicalization door (@95528re3) ---
