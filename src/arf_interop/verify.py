@@ -60,7 +60,7 @@ from . import errors
 from . import caveats
 from .caveats import Caveat, note
 from .certs import x5t_s256
-from .registry import registry
+from .registry import demand_admissible, registry
 
 DIGEST_KEY = "_sd"
 DIGEST_ALG_KEY = "_sd_alg"
@@ -243,6 +243,7 @@ def verify_eaa(*, token: str, anchors, now: datetime.datetime,
     _demand_bounded(token)
     issuer_jwt, disclosures, binding = _split(token)
     header = _header(issuer_jwt)
+    demand_admissible(header, token="issuer JWT")
     _demand_credential_type(header)
     chain = _chain(header)
     _check_thumbprint(header, chain[0])
@@ -462,6 +463,7 @@ def _check_binding(token: str, binding, payload: dict, *, audience, nonce, now,
             cause="the presentation is bound but the credential names no cnf key")
 
     header = _header(binding)
+    demand_admissible(header, token="key-binding JWT")
     if header.get("typ") != KB_TYP:
         raise errors.KEY_BINDING_MISMATCH(
             cause=f"the trailing element declares typ {header.get('typ')!r}, not {KB_TYP!r}")

@@ -13,11 +13,19 @@ import * as didWeb from '@digitalbazaar/did-method-web'
 
 const LIBRARY = '@digitalbazaar/vc@7.3.0'
 
+// The SEDI context is not yet published at its URL (arf-interop @79jk0f9c), so the oracle is given
+// the vendored file, as a relying party following our documentation would be. Everything else the
+// security loader resolves as it always does.
+const SEDI_CONTEXT_URL = 'https://trust.bakobo.com/demo/contexts/sedi-core-derived-v1.jsonld'
+const SEDI_CONTEXT = JSON.parse(readFileSync(
+  new URL('../../src/arf_interop/contexts/sedi-core-derived-v1.jsonld', import.meta.url), 'utf8'))
+
 try {
   const job = JSON.parse(readFileSync(0, 'utf8'))
   const resolver = new CachedResolver()
   resolver.use(didWeb.driver())
   const loader = securityLoader()
+  loader.addStatic(SEDI_CONTEXT_URL, SEDI_CONTEXT)
   loader.setDidResolver(resolver)
   const result = await vc.verifyCredential({
     credential: job.credential, suite: new DataIntegrityProof({ cryptosuite }),

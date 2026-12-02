@@ -103,14 +103,18 @@ def read_status_list(*, token: bytes, anchors, now) -> StatusList:
     ``anchors`` and ``now`` mean what they mean everywhere else here, and are checked the same way:
     the signature, the chain, the entitlement of every issuer in it, and the validity windows.
     """
-    from .verify import _b64decode, _chain, _check_chain, _check_signature, _header
+    from .registry import demand_admissible
+    from .verify import (_b64decode, _chain, _check_chain, _check_signature, _check_thumbprint,
+                         _header)
 
     text = token.decode("ascii") if isinstance(token, bytes) else token
     header = _header(text)
+    demand_admissible(header, token="status list JWT")
     if header.get("typ") != TYP:
         raise errors.NOT_A_STATUS_LIST(typ=header.get("typ"))
 
     chain = _chain(header)
+    _check_thumbprint(header, chain[0])
     _check_chain(chain, anchors=anchors, now=now)
     payload = _check_signature(text, chain[0])
 

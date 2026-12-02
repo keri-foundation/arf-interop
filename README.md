@@ -60,6 +60,10 @@ The primary legal sources are collected in
 [`bakobo/eidas-eudi`](https://github.com/bakobo/eidas-eudi). This repo asserts nothing they do
 not support.
 
+## Verifying the W3C VC
+
+A SEDI Core also derives a VCDM 2.0 credential signed eddsa-rdfc-2022 (`this.i` @i6ixxd5b). A relying party should verify it with `arf_interop.w3c.verify_sedi_w3c(credential, issuer=<the did:web you trust>, issuer_document=<its resolved did.json>)` rather than with a general Data Integrity library at its defaults, because RDF canonicalization drops any member its contexts leave undefined, so a field can be added or changed without breaking the proof (`this.i` @79jk0f9c). The function accepts only the exact context list `["https://www.w3.org/ns/credentials/v2", "https://trust.bakobo.com/demo/contexts/sedi-core-derived-v1.jsonld"]`, loads both from the SHA-256-pinned copies in `src/arf_interop/contexts/`, refuses every member the proof would not sign, and checks the proof's shape, the issuer's method and the validity window before it canonicalizes anything. The SEDI context is not yet published at its URL, so a verifier that resolves it over the network fails closed; give it the vendored file instead, as both oracles in `tools/` do.
+
 ## From a fresh clone to passing tests
 
 Requires [uv](https://docs.astral.sh/uv/) and Python 3.14+.
