@@ -530,6 +530,28 @@ UNKNOWN_DIGEST = ErrorCode(
          "is a claim substitution.",
 )
 
+DISALLOWED_ALGORITHM = ErrorCode(
+    "e.feature.unsupported.alg.jose.f",
+    "That token is signed with an algorithm I do not accept.",
+    detail="The {token} names alg {alg!r}, and I accept only {allowed}.",
+    args=("token", "alg", "allowed"),
+    hint="Judged from the header before any certificate is parsed (@0tqp99lf). none is not a "
+         "signature, and HS256 under an issuer's public key is the classic key-confusion forgery: "
+         "a verifier that let the token choose its algorithm would check an HMAC keyed with bytes "
+         "anyone can read from x5c.",
+)
+
+DISALLOWED_HEADER = ErrorCode(
+    "e.feature.unsupported.header.jose.f",
+    "That token's header carries a parameter I do not accept.",
+    detail="The {token} header carries {names}, and I accept only {allowed}.",
+    args=("token", "names", "allowed"),
+    hint="The key always comes from the x5c leaf or the cnf claim, so jwk, jku and x5u could only "
+         "mislead, and crit and b64 name extensions this verifier does not implement. Refused "
+         "rather than ignored, so nothing a stranger put in the header waits for a later change "
+         "to start trusting it (@0tqp99lf).",
+)
+
 # --- strict verification: a check that could not be performed, when the caller said refuse ---
 #
 # These two are deliberately the ``e.`` twins of caveats.py's ``w.`` codes, identical below the

@@ -118,6 +118,8 @@ RAISED_BY = {
     "CANONICAL_INLINE_CONTEXT": "test_canon_bound.py",
     "CANONICAL_TOO_LARGE": "test_canon_bound.py",
     "CANONICAL_WORK_EXCEEDED": "test_canon_bound.py",
+    "DISALLOWED_ALGORITHM": "test_attacks.py",
+    "DISALLOWED_HEADER": "test_attacks.py",
 }
 """Where each code is provoked by a real operation, rather than constructed in a registry test."""
 
