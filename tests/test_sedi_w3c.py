@@ -332,6 +332,7 @@ def _renamed(document: dict, method: str) -> None:
     lambda d: d["verificationMethod"][0].update(type="JsonWebKey"),
     lambda d: d["verificationMethod"][0].update(publicKeyMultibase="z6Mkabc"),
     lambda d: d.update(assertionMethod=[]),
+    lambda d: d.update(assertionMethod=True),
     lambda d: d.update(verificationMethod="none"),
     lambda d: _renamed(d, d["id"] + "#key-1"),
     lambda d: d.pop("alsoKnownAs"),
@@ -339,7 +340,8 @@ def _renamed(document: dict, method: str) -> None:
     lambda d: d.update(alsoKnownAs=["did:webs:dids.bakobo.com:demo:EOther"]),
     lambda d: d.update(alsoKnownAs=[d["alsoKnownAs"][0].replace("did:webs:", "did:web:")]),
 ], ids=["not-did-web", "two-methods", "relative-id", "jsonwebkey", "other-key",
-        "not-for-assertion", "methods-not-a-list", "id-not-the-key-qb64", "no-also-known-as",
+        "not-for-assertion", "assertion-not-a-list", "methods-not-a-list", "id-not-the-key-qb64",
+        "no-also-known-as",
         "also-known-as-not-a-list", "also-known-as-another-aid", "also-known-as-not-did-webs"])
 async def test_a_document_not_in_the_approved_shape_is_refused(graph, lockbox, issuer, edit,
                                                               raises_code):
@@ -381,11 +383,11 @@ def test_each_vendored_context_is_pinned_by_its_sha256():
         assert hashlib.sha256(path.read_bytes()).hexdigest() == digest, url
 
 
+@pytest.mark.parametrize("url", sorted(w3c.CONTEXTS))
 async def test_a_modified_vendored_context_is_refused(graph, lockbox, issuer, tmp_path,
-                                                      monkeypatch, raises_code):
-    url = "https://www.w3.org/ns/credentials/v2"
+                                                      monkeypatch, raises_code, url):
     path, digest = w3c.CONTEXTS[url]
-    edited = tmp_path / "credentials-v2.jsonld"
+    edited = tmp_path / path.name
     edited.write_bytes(path.read_bytes().replace(b'"@protected": true', b'"@protected": false', 1))
     monkeypatch.setitem(w3c.CONTEXTS, url, (edited, digest))
     with raises_code(errors.CONTEXT_DIGEST_MISMATCH):

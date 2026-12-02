@@ -6,6 +6,13 @@ use ssi::dids::{AnyDidMethod, DIDResolver};
 
 const LIBRARY: &str = "ssi 0.16.0";
 
+/// The SEDI context is not yet published at its URL (arf-interop @79jk0f9c), so the oracle is built
+/// with the vendored file, as a relying party following our documentation would be. ssi's static
+/// loader still serves credentials-v2.
+const SEDI_CONTEXT_URL: &str = "https://trust.bakobo.com/demo/contexts/sedi-core-derived-v1.jsonld";
+const SEDI_CONTEXT: &str =
+    include_str!("../../../src/arf_interop/contexts/sedi-core-derived-v1.jsonld");
+
 #[tokio::main]
 async fn main() {
     let path = match std::env::args().nth(1) {
@@ -21,7 +28,12 @@ async fn main() {
         Ok(credential) => credential,
         Err(e) => refuse(&format!("decode: {e}")),
     };
-    let params = VerificationParameters::from_resolver(AnyDidMethod::default().into_vm_resolver());
+    let loader = ssi::json_ld::ContextLoader::default()
+        .with_context_map_from(
+            [(SEDI_CONTEXT_URL.to_string(), SEDI_CONTEXT.to_string())].into_iter().collect())
+        .unwrap_or_else(|e| fail(&format!("context: {e}")));
+    let params = VerificationParameters::from_resolver(AnyDidMethod::default().into_vm_resolver())
+        .with_json_ld_loader(loader);
     match credential.verify(&params).await {
         Ok(Ok(())) => {
             println!("{}", serde_json::json!({"accepted": true, "library": LIBRARY}));

@@ -106,6 +106,13 @@ RAISED_BY = {
     "UNUSABLE_PUBLIC_KEY": "test_properties.py",
     "STRUCTURAL_KEY_IN_CLAIM": "test_privacy.py",
     "CLAIM_TOO_DEEP": "test_privacy.py",
+    "CONTEXT_NOT_ALLOWED": "test_w3c_verify.py",
+    "PROOF_UNSUPPORTED": "test_w3c_verify.py",
+    "ISSUER_UNEXPECTED": "test_w3c_verify.py",
+    "OFF_SHAPE": "test_w3c_verify.py",
+    "DI_SIGNATURE_INVALID": "test_w3c_verify.py",
+    "VALIDITY_MALFORMED": "test_w3c_verify.py",
+    "VALIDITY_INVERTED": "test_w3c_verify.py",
 }
 """Where each code is provoked by a real operation, rather than constructed in a registry test."""
 
