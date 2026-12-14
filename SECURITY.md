@@ -4,10 +4,7 @@
 
 **Please do not open a public issue, pull request, or discussion for a security problem.**
 
-Two private channels, either is fine:
-
-- **GitHub private vulnerability reporting** — the *Report a vulnerability* button under this repository's **Security** tab. This is the one we prefer: it keeps the report, the discussion and the fix in one place, and it lets us credit you when an advisory is published.
-- **Email `security@bakobo.com`** — if you would rather not use GitHub, or the problem spans more than one of our repositories.
+Use GitHub private vulnerability reporting: the *Report a vulnerability* button under this repository's **Security** tab. It keeps the report, the discussion and the fix in one place, and it lets us credit you when an advisory is published. If the problem spans more than one repository, report it in any one of them and say which others it affects.
 
 ## What to include
 
@@ -21,7 +18,7 @@ We will acknowledge your report within **three business days**, and tell you wit
 
 When a fix ships we publish a GitHub security advisory naming the issue, the affected versions and the fix. We will credit you by whatever name and link you want, or leave you out of it entirely — your call, and we will ask before publishing rather than assume.
 
-Bakobo is a small company. These are commitments about *responsiveness*, not a guarantee that every report is fixed quickly; some are hard, and some we will decline with our reasoning written down.
+These are commitments about *responsiveness*, not a guarantee that every report is fixed quickly; some are hard, and some we will decline with our reasoning written down.
 
 ## Scope
 
@@ -39,7 +36,7 @@ If a vulnerability is being actively exploited, tell us that up front and we wil
 
 ## Safe harbour
 
-We will not pursue or support legal action against anyone who reports a vulnerability in good faith through the channels above, and who does not access, modify or destroy data belonging to anyone else, degrade a service other people are relying on, or use the finding for anything except the report. Testing against your own deployment is always fine.
+We will not pursue or support legal action against anyone who reports a vulnerability in good faith through the channel above, and who does not access, modify or destroy data belonging to anyone else, degrade a service other people are relying on, or use the finding for anything except the report. Testing against your own deployment is always fine.
 
 There is no bug bounty. We are not able to pay for reports, and we would rather say so plainly than imply otherwise.
 
