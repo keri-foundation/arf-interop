@@ -4,7 +4,7 @@
 
 Mint EU-consumable derivatives from KERI/ACDC evidence, and verify them coming back.
 
-> **Incubating.** arf-interop was developed at [Bakobo](https://bakobo.com) for contribution to the KERI Foundation, and is published here under Apache-2.0. Interfaces may still change, and the confirmed defects still open are listed in [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md). It builds on [heti](https://github.com/keri-foundation/heti) for KERI/ACDC verification and uses [demo-ca](https://github.com/keri-foundation/demo-ca) as its test X.509 authority. To contribute, see [`CONTRIBUTING.md`](CONTRIBUTING.md); to report a vulnerability, [`SECURITY.md`](SECURITY.md).
+> **Status: pre-release.** arf-interop is published under Apache-2.0. Interfaces may still change, and the confirmed defects still open are listed in [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md). It builds on [heti](https://github.com/keri-foundation/heti) for KERI/ACDC verification and uses [demo-ca](https://github.com/keri-foundation/demo-ca) as its test X.509 authority. To contribute, see [`CONTRIBUTING.md`](CONTRIBUTING.md); to report a vulnerability, [`SECURITY.md`](SECURITY.md).
 
 Given an ACDC that has been verified KERI-natively, this produces a short-lived **SD-JWT VC** a
 European relying party can consume — an electronic attestation of attributes in eIDAS 2's own
