@@ -65,13 +65,13 @@ Do not paste generated analysis of *other people's* projects into an issue here.
 
 ## Reporting a vulnerability
 
-Do not open a public issue. Use the *Report a vulnerability* button under this repository's **Security** tab. `SECURITY.md` has the detail: what to include, how fast we answer, scope, and safe harbour.
+Do not open a public issue. Use the *Report a vulnerability* button under this repository's **Security** tab, or send email to `security@keri.foundation`. `SECURITY.md` has the detail: what to include, how fast we answer, scope, and safe harbour.
 
 We would rather hear a false alarm than not hear a real one.
 
 ## Code of conduct
 
-This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md). Report unacceptable behaviour to `conduct@bakobo.com`.
+This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md). Report unacceptable behaviour to `conduct@keri.foundation`.
 
 ## Things you will notice
 
