@@ -248,13 +248,22 @@ async def test_the_proof_is_eddsa_rdfc_2022_by_the_documents_method(graph, lockb
     assert _verifies(credential, issuer.facet)
 
 
+def _bare_canonical(document: dict) -> bytes:
+    from pyld import jsonld
+
+    return jsonld.normalize(document, {"algorithm": "URDNA2015", "format": "application/n-quads",
+                                       "documentLoader": w3c._loader()}).encode("utf-8")
+
+
 def _verifies(credential: dict, facet) -> bool:
     proof = credential["proof"]
     options = {"@context": credential["@context"],
                **{k: v for k, v in proof.items() if k != "proofValue"}}
     unsigned = {k: v for k, v in credential.items() if k != "proof"}
-    data = (hashlib.sha256(w3c._canonical(options)).digest()
-            + hashlib.sha256(w3c._canonical(unsigned)).digest())
+    # The bare check a verifier without our door would make: pyld's own canonicalization, under the
+    # pinned loader, so a forgery the door refuses (an inline context) still shows what it defeats.
+    data = (hashlib.sha256(_bare_canonical(options)).digest()
+            + hashlib.sha256(_bare_canonical(unsigned)).digest())
     raw = coring.Verfer(qb64=facet.key_state.keys[0]).raw
     try:
         ed25519.Ed25519PublicKey.from_public_bytes(raw).verify(_unbase58(proof["proofValue"]), data)
@@ -332,6 +341,7 @@ def _renamed(document: dict, method: str) -> None:
     lambda d: d["verificationMethod"][0].update(type="JsonWebKey"),
     lambda d: d["verificationMethod"][0].update(publicKeyMultibase="z6Mkabc"),
     lambda d: d.update(assertionMethod=[]),
+    lambda d: d.update(assertionMethod=True),
     lambda d: d.update(verificationMethod="none"),
     lambda d: _renamed(d, d["id"] + "#key-1"),
     lambda d: d.pop("alsoKnownAs"),
@@ -339,7 +349,8 @@ def _renamed(document: dict, method: str) -> None:
     lambda d: d.update(alsoKnownAs=["did:webs:dids.bakobo.com:demo:EOther"]),
     lambda d: d.update(alsoKnownAs=[d["alsoKnownAs"][0].replace("did:webs:", "did:web:")]),
 ], ids=["not-did-web", "two-methods", "relative-id", "jsonwebkey", "other-key",
-        "not-for-assertion", "methods-not-a-list", "id-not-the-key-qb64", "no-also-known-as",
+        "not-for-assertion", "assertion-not-a-list", "methods-not-a-list", "id-not-the-key-qb64",
+        "no-also-known-as",
         "also-known-as-not-a-list", "also-known-as-another-aid", "also-known-as-not-did-webs"])
 async def test_a_document_not_in_the_approved_shape_is_refused(graph, lockbox, issuer, edit,
                                                               raises_code):
@@ -381,22 +392,31 @@ def test_each_vendored_context_is_pinned_by_its_sha256():
         assert hashlib.sha256(path.read_bytes()).hexdigest() == digest, url
 
 
+@pytest.mark.parametrize("url", sorted(w3c.CONTEXTS))
 async def test_a_modified_vendored_context_is_refused(graph, lockbox, issuer, tmp_path,
-                                                      monkeypatch, raises_code):
-    url = "https://www.w3.org/ns/credentials/v2"
+                                                      monkeypatch, raises_code, url):
     path, digest = w3c.CONTEXTS[url]
-    edited = tmp_path / "credentials-v2.jsonld"
+    edited = tmp_path / path.name
     edited.write_bytes(path.read_bytes().replace(b'"@protected": true', b'"@protected": false', 1))
     monkeypatch.setitem(w3c.CONTEXTS, url, (edited, digest))
     with raises_code(errors.CONTEXT_DIGEST_MISMATCH):
         await _derive(graph, lockbox, issuer)
 
 
-async def test_canonicalization_never_fetches_a_context(raises_code):
+async def test_canonicalization_never_fetches_a_context(raises_code, monkeypatch):
+    def fetch(*args, **kwargs):
+        raise AssertionError("an unpinned context reached pyld")
+    monkeypatch.setattr(w3c.jsonld, "to_rdf", fetch)
+    with raises_code(errors.CANONICAL_UNPINNED_CONTEXT):
+        w3c._canonical({"@context": "https://example.org/elsewhere", "name": "x"})
+
+
+def test_the_loader_still_refuses_an_unpinned_url():
+    """The door refuses first; the loader is the second wall behind it."""
     from pyld import jsonld
 
     with pytest.raises(jsonld.JsonLdError):
-        w3c._canonical({"@context": "https://example.org/elsewhere", "name": "x"})
+        w3c._loader()("https://example.org/elsewhere")
 
 
 # --- oracle 1: Digital Bazaar (Node), in CI ---

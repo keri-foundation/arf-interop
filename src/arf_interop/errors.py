@@ -530,6 +530,28 @@ UNKNOWN_DIGEST = ErrorCode(
          "is a claim substitution.",
 )
 
+DISALLOWED_ALGORITHM = ErrorCode(
+    "e.feature.unsupported.alg.jose.f",
+    "That token is signed with an algorithm I do not accept.",
+    detail="The {token} names alg {alg!r}, and I accept only {allowed}.",
+    args=("token", "alg", "allowed"),
+    hint="Judged from the header before any certificate is parsed (@0tqp99lf). none is not a "
+         "signature, and HS256 under an issuer's public key is the classic key-confusion forgery: "
+         "a verifier that let the token choose its algorithm would check an HMAC keyed with bytes "
+         "anyone can read from x5c.",
+)
+
+DISALLOWED_HEADER = ErrorCode(
+    "e.feature.unsupported.header.jose.f",
+    "That token's header carries a parameter I do not accept.",
+    detail="The {token} header carries {names}, and I accept only {allowed}.",
+    args=("token", "names", "allowed"),
+    hint="The key always comes from the x5c leaf or the cnf claim, so jwk, jku and x5u could only "
+         "mislead, and crit and b64 name extensions this verifier does not implement. Refused "
+         "rather than ignored, so nothing a stranger put in the header waits for a later change "
+         "to start trusting it (@0tqp99lf).",
+)
+
 # --- strict verification: a check that could not be performed, when the caller said refuse ---
 #
 # These two are deliberately the ``e.`` twins of caveats.py's ``w.`` codes, identical below the
@@ -895,4 +917,132 @@ CONTEXT_DIGEST_MISMATCH = ErrorCode(
     hint="A signature is over the canonical form a context produces, so an edited context changes "
          "what is signed. Restore the file, or re-vendor it from its URL and update the pin in "
          "w3c.CONTEXTS.",
+)
+
+# --- verifying the W3C VC (@79jk0f9c) ---
+
+CONTEXT_NOT_ALLOWED = ErrorCode(
+    "e.input.format.context.unlisted.f",
+    "The credential's @context is not the exact list of contexts this verifier accepts.",
+    detail="The @context is {found}, and it must be exactly {expected}.",
+    args=("found", "expected"),
+    hint="VC Data Integrity §4.6: a verifier accepts only the context URLs it knows, in order, and "
+         "loads them from pinned copies. An inline or extra context could undefine a term, and a "
+         "field whose term is undefined drops out of what the proof signs.",
+)
+
+PROOF_UNSUPPORTED = ErrorCode(
+    "e.input.format.proof.shape.f",
+    "The credential's proof is not the one Data Integrity proof this verifier accepts.",
+    detail="The proof {reason}.",
+    args=("reason",),
+    hint="It must be one DataIntegrityProof, cryptosuite eddsa-rdfc-2022, proofPurpose "
+         "assertionMethod, with created, verificationMethod and a base58btc proofValue and nothing "
+         "else. These are checked before canonicalization, which is the expensive step.",
+)
+
+ISSUER_UNEXPECTED = ErrorCode(
+    "e.proof.issuer.unexpected.f",
+    "The credential is not signed under the issuer the caller expects.",
+    detail="The credential {reason}.",
+    args=("reason",),
+    hint="The caller names the DID it trusts and supplies that DID's resolved document. The "
+         "credential's issuer must be that DID, and its proof must name one of that document's "
+         "assertion methods.",
+)
+
+OFF_SHAPE = ErrorCode(
+    "e.input.format.attestation.shape.f",
+    "The credential is not in the exact shape its issuer writes.",
+    detail="At {path}, the credential {reason}.",
+    args=("path", "reason"),
+    hint="eddsa-rdfc-2022 signs the canonical RDF, not the JSON, and many JSON edits leave the "
+         "RDF unchanged: an undefined term drops out, and a boolean sent as a string "
+         "or a value wrapped in a list gives the same quad. So every member is pinned to the shape "
+         "derive_sedi_core_w3c writes, and anything else is refused rather than read.",
+)
+
+DI_SIGNATURE_INVALID = ErrorCode(
+    "e.proof.attestation.sig.di.f",
+    "The credential's Data Integrity signature does not verify.",
+    detail="The eddsa-rdfc-2022 signature does not verify under {method}.",
+    args=("method",),
+    hint="Either a signed value was changed, or the proof was made by a key other than the one the "
+         "issuer's document names.",
+)
+
+VALIDITY_MALFORMED = ErrorCode(
+    "e.input.format.attestation.time.datetime.f",
+    "The credential's validity window is not two XML Schema date-times with an offset.",
+    detail="{field} is {found}, and it must be an xsd:dateTimeStamp such as "
+           "2026-11-04T00:00:00Z.",
+    args=("field", "found"),
+    hint="Our issuer always writes validFrom and validUntil, in UTC, so a missing or malformed one "
+         "is refused rather than read as unbounded.",
+)
+
+VALIDITY_INVERTED = ErrorCode(
+    "e.input.format.attestation.time.window.f",
+    "The credential's validity window ends before it starts.",
+    detail="validFrom is {start} and validUntil is {end}.",
+    args=("start", "end"),
+    hint="Checked before any leeway is applied: leeway widens both ends, so a window that ends a "
+         "few seconds before it starts would otherwise hold at a moment between them.",
+)
+
+# --- the canonicalization door (@95528re3) ---
+
+CANONICAL_TOO_DEEP = ErrorCode(
+    "e.input.range.jsonld.depth.f",
+    "That document nests deeper than I will canonicalize.",
+    detail="It nests more than {limit} levels deep.",
+    args=("limit",),
+    hint="Checked first and without recursion, so that measuring the document's size cannot run "
+         "out of stack. A credential this repo writes is four levels deep.",
+)
+
+CANONICAL_NOT_JSON = ErrorCode(
+    "e.input.format.jsonld.json.f",
+    "That document is not JSON, so I will not canonicalize it.",
+    hint="It holds a key that is not a string, or a value strict JSON has no form for, such as a "
+         "set, NaN, the infinity json.loads makes of 1e999, or text with a lone surrogate.",
+)
+
+CANONICAL_INLINE_CONTEXT = ErrorCode(
+    "e.input.format.jsonld.context.inline.f",
+    "That document carries an inline @context, and I canonicalize only under contexts named by "
+    "URL.",
+    hint="A URL is loaded from a pinned, vendored copy or refused; an inline context is neither, "
+         "and its terms can redefine the document or expand it far past the size bound. Name the "
+         "context by a URL the loader pins.",
+)
+
+CANONICAL_UNPINNED_CONTEXT = ErrorCode(
+    "e.input.format.jsonld.context.unpinned.f",
+    "That document names a context I have no pinned copy of, so I will not canonicalize it.",
+    detail="It names {found}, and the only contexts I load are {pinned}.",
+    args=("found", "pinned"),
+    hint="Contexts load only from vendored files checked against their SHA-256, never from the "
+         "network, and the door refuses any other name before JSON-LD processing starts, so the "
+         "answer cannot depend on what an earlier canonicalization left cached (@2zt6jlu7).",
+)
+
+CANONICAL_TOO_LARGE = ErrorCode(
+    "e.input.range.jsonld.size.f",
+    "That document is larger than I will canonicalize.",
+    detail="Its compact JSON is at least {size} bytes, and the bound is {limit}.",
+    args=("size", "limit"),
+    hint="The bound is a flood guard, checked before JSON-LD expansion begins. A credential this "
+         "repo writes is about 2 kB, and canonicalization's cost grows at least with size.",
+)
+
+CANONICAL_WORK_EXCEEDED = ErrorCode(
+    "e.input.range.jsonld.work.f",
+    "Canonicalizing that document would take more work than I will spend on it.",
+    detail="RDFC-1.0's N-degree hashing exhausted its budget of {budget} units.",
+    args=("budget",),
+    hint="Blank nodes whose references are symmetric make RDFC-1.0 recurse over their "
+         "permutations, so a document of a few hundred bytes can cost seconds (Fujie and Suzuki, "
+         "arXiv:2611.04461). The budget is counted inside the algorithm, so the work stops when it "
+         "runs out, and the same document is refused on every machine.",
 )

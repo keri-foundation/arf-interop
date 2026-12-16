@@ -106,6 +106,21 @@ RAISED_BY = {
     "UNUSABLE_PUBLIC_KEY": "test_properties.py",
     "STRUCTURAL_KEY_IN_CLAIM": "test_privacy.py",
     "CLAIM_TOO_DEEP": "test_privacy.py",
+    "CONTEXT_NOT_ALLOWED": "test_w3c_verify.py",
+    "PROOF_UNSUPPORTED": "test_w3c_verify.py",
+    "ISSUER_UNEXPECTED": "test_w3c_verify.py",
+    "OFF_SHAPE": "test_w3c_verify.py",
+    "DI_SIGNATURE_INVALID": "test_w3c_verify.py",
+    "VALIDITY_MALFORMED": "test_w3c_verify.py",
+    "VALIDITY_INVERTED": "test_w3c_verify.py",
+    "CANONICAL_TOO_DEEP": "test_canon_bound.py",
+    "CANONICAL_NOT_JSON": "test_canon_bound.py",
+    "CANONICAL_INLINE_CONTEXT": "test_canon_bound.py",
+    "CANONICAL_UNPINNED_CONTEXT": "test_context_cache.py",
+    "CANONICAL_TOO_LARGE": "test_canon_bound.py",
+    "CANONICAL_WORK_EXCEEDED": "test_canon_bound.py",
+    "DISALLOWED_ALGORITHM": "test_attacks.py",
+    "DISALLOWED_HEADER": "test_attacks.py",
 }
 """Where each code is provoked by a real operation, rather than constructed in a registry test."""
 

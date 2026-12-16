@@ -1,0 +1,56 @@
+{
+  "@context": {
+    "@protected": true,
+    "SediCoreDerivedCredential": "https://trust.bakobo.com/demo/vocab#SediCoreDerivedCredential",
+    "KeriAcdcVerification": "https://trust.bakobo.com/demo/vocab#KeriAcdcVerification",
+    "givenName": "https://schema.org/givenName",
+    "additionalName": "https://schema.org/additionalName",
+    "familyName": "https://schema.org/familyName",
+    "honorificSuffix": "https://schema.org/honorificSuffix",
+    "birthDate": {
+      "@id": "https://schema.org/birthDate",
+      "@type": "http://www.w3.org/2001/XMLSchema#date"
+    },
+    "facialImageProof": "https://trust.bakobo.com/demo/vocab#facialImageProof",
+    "legalPresenceStatus": "https://trust.bakobo.com/demo/vocab#legalPresenceStatus",
+    "issuedDate": {
+      "@id": "https://trust.bakobo.com/demo/vocab#issuedDate",
+      "@type": "http://www.w3.org/2001/XMLSchema#date"
+    },
+    "expirationDate": {
+      "@id": "https://trust.bakobo.com/demo/vocab#expirationDate",
+      "@type": "http://www.w3.org/2001/XMLSchema#date"
+    },
+    "acdc": "https://trust.bakobo.com/demo/vocab#acdc",
+    "acdcSchema": "https://trust.bakobo.com/demo/vocab#acdcSchema",
+    "walked": "https://trust.bakobo.com/demo/vocab#walked",
+    "policy": {
+      "@id": "https://trust.bakobo.com/demo/vocab#policy",
+      "@type": "@id"
+    },
+    "ageOver13": {
+      "@id": "https://trust.bakobo.com/demo/vocab#ageOver13",
+      "@type": "http://www.w3.org/2001/XMLSchema#boolean"
+    },
+    "ageOver16": {
+      "@id": "https://trust.bakobo.com/demo/vocab#ageOver16",
+      "@type": "http://www.w3.org/2001/XMLSchema#boolean"
+    },
+    "ageOver18": {
+      "@id": "https://trust.bakobo.com/demo/vocab#ageOver18",
+      "@type": "http://www.w3.org/2001/XMLSchema#boolean"
+    },
+    "ageOver21": {
+      "@id": "https://trust.bakobo.com/demo/vocab#ageOver21",
+      "@type": "http://www.w3.org/2001/XMLSchema#boolean"
+    },
+    "ageOver55": {
+      "@id": "https://trust.bakobo.com/demo/vocab#ageOver55",
+      "@type": "http://www.w3.org/2001/XMLSchema#boolean"
+    },
+    "ageOver65": {
+      "@id": "https://trust.bakobo.com/demo/vocab#ageOver65",
+      "@type": "http://www.w3.org/2001/XMLSchema#boolean"
+    }
+  }
+}

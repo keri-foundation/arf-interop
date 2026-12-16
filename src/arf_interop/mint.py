@@ -15,7 +15,7 @@ from joserfc import jws
 
 from . import errors
 from .disclosures import Disclosure
-from .registry import registry
+from .registry import demand_admissible, registry
 
 DIGEST_ALG = "sha-256"
 """The only hash we emit. RFC 9901 allows others; a verifier reads ``_sd_alg`` to know which."""
@@ -209,6 +209,9 @@ def sign_sd_jwt(*, disclosures, claims: dict, key, header: dict | None = None,
     """
     protected = {"alg": "ES256", "typ": TYP}
     protected.update(header or {})
+    # Before signing, by either signer: a KeriSigner never consults the joserfc registry, so this
+    # call is what holds both paths to the verifier's header policy (@0tqp99lf).
+    demand_admissible(protected, token="credential being minted")
 
     payload = assemble(disclosures=disclosures, claims=claims,
                        minimum_digests=minimum_digests)
