@@ -10,16 +10,16 @@ updates:
     groups:
       uv:
         patterns: ["*"]
-    # Pinned to git commits on purpose (see pyproject.toml). Moving one is a change with its own
-    # reasoning, not a routine bump, and Dependabot looks these names up on PyPI, where they are
-    # missing or are someone else's release, so it would fail the whole run.
+    # Every package uv.lock takes from a git commit, directly or through a dependency. Moving one
+    # is a change with its own reasoning, not a routine bump, and Dependabot looks these names up
+    # on PyPI, where they are missing or are someone else's release, so it would fail the run.
     ignore:
-      - dependency-name: demo-ca
-      - dependency-name: heti
-      - dependency-name: keri
-      - dependency-name: fiki
-      - dependency-name: fiki-vectors
       - dependency-name: bakobo-errors
+      - dependency-name: demo-ca
+      - dependency-name: fiki
+      - dependency-name: heti
+      - dependency-name: hio
+      - dependency-name: keri
   - package-ecosystem: npm
     directory: /tools/mdoc-oracle
     schedule:
