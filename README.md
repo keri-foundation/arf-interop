@@ -1,6 +1,7 @@
 # arf-interop
 
 [![CI](https://github.com/keri-foundation/arf-interop/actions/workflows/ci.yml/badge.svg)](https://github.com/keri-foundation/arf-interop/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/keri-foundation/arf-interop/actions/workflows/codeql.yml/badge.svg)](https://github.com/keri-foundation/arf-interop/actions/workflows/codeql.yml)
 
 Mint EU-consumable derivatives from KERI/ACDC evidence, and verify them coming back.
 

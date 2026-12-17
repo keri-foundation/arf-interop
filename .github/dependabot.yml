@@ -1,0 +1,50 @@
+# Routine version updates, monthly, with each ecosystem's bumps grouped into one pull request.
+# Security updates for packages with an advisory are separate and arrive as soon as one is
+# published; they are switched on in the repository settings, not here.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      uv:
+        patterns: ["*"]
+    # Every package uv.lock takes from a git commit, directly or through a dependency. Moving one
+    # is a change with its own reasoning, not a routine bump, and Dependabot looks these names up
+    # on PyPI, where they are missing or are someone else's release, so it would fail the run.
+    ignore:
+      - dependency-name: bakobo-errors
+      - dependency-name: demo-ca
+      - dependency-name: fiki
+      - dependency-name: heti
+      - dependency-name: hio
+      - dependency-name: keri
+  - package-ecosystem: npm
+    directory: /tools/mdoc-oracle
+    schedule:
+      interval: monthly
+    groups:
+      npm_tools_mdoc_oracle:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /tools/w3c-oracle-js
+    schedule:
+      interval: monthly
+    groups:
+      npm_tools_w3c_oracle_js:
+        patterns: ["*"]
+  - package-ecosystem: gradle
+    directory: /tools/eu-oracle
+    schedule:
+      interval: monthly
+    groups:
+      gradle_tools_eu_oracle:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      github_actions:
+        patterns: ["*"]
