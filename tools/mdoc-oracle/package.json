@@ -5,15 +5,15 @@
   "description": "@owf/mdoc as an outside verifier for arf-interop's derived mDoc. See README.md.",
   "engines": { "node": ">=24" },
   "dependencies": {
-    "@owf/mdoc": "0.8.0",
-    "@owf/cose": "0.4.0",
-    "@owf/identity-common": "0.4.0",
-    "@noble/curves": "^2.4.0",
+    "@owf/mdoc": "0.11.0",
+    "@owf/cose": "0.9.0",
+    "@owf/identity-common": "0.9.0",
+    "@noble/curves": "^2.5.0",
     "@noble/hashes": "^2.4.0",
     "@panva/hkdf": "^1.2.1",
-    "@peculiar/x509": "^2.1.0",
-    "hpke": "^1.1.7",
-    "jose": "^6.2.12",
+    "@peculiar/x509": "^3.1.0",
+    "hpke": "^1.1.10",
+    "jose": "^6.3.1",
     "reflect-metadata": "^0.2.2"
   }
 }
