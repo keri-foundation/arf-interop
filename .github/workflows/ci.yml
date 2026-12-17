@@ -21,7 +21,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.14"
           enable-cache: true
@@ -30,7 +30,7 @@ jobs:
       # The mDoc oracle (@owf/mdoc) runs in CI, unlike the EU oracle's JVM build (this.i @graxmlag),
       # and ARF_REQUIRE_MDOC_ORACLE turns its skip into a failure so it cannot silently not run.
       - name: Install Node for the mDoc oracle
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm
@@ -48,7 +48,7 @@ jobs:
       - name: Install Rust for the Spruce ssi oracle
         uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
       - name: Cache the Spruce ssi oracle build
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: tools/w3c-oracle-ssi
       - name: Build the Spruce ssi W3C VC oracle
